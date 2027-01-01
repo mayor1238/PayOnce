@@ -11,13 +11,13 @@ export function interpretByRules(text, domain) {
   const orig = esc(domain.original.name.toLowerCase());
 
   // "If red has started, keep it" is a condition, not the goal. Set it aside.
-  const s = raw.replace(new RegExp(`(if|unless|once)\\b[^.;!?]*?\\b(started|printing|running|given|begun|already|press)\\b[^.;!?]*`, 'g'), ' ');
+  const s = raw.replace(new RegExp(`(if|unless|once)\\b[^.;!?]*?\\b(started|printing|running|given|begun|already|press|landed|arrived|gone|enter|entered|reached|received)\\b[^.;!?]*`, 'g'), ' ');
 
   const askFirst = /\b(check with me|ask me|confirm with me|call me|text me|tell me|run it by me|my (ok|okay|approval|go-ahead)|wait for my)\b/.test(raw)
     && !/\b(don't|do not|no need to|without) (ask|asking|check|checking|call|calling|confirm|confirming)\b/.test(raw);
   const negStop = /\b(don't|do not|never) (stop|cancel)\b/.test(s);
-  const stop = !negStop && /\b(stop|cancel (it|everything|the order|the whole|all)|call it off|abort|scrap it|print nothing|give nothing|no posters|don't (print|order|give|run) (anything|any)|do not (print|order|give|run) (anything|any)|hold everything)\b/.test(s);
-  const keep = new RegExp(`\\b(keep|stay with|stick with|leave|go with|back to) (the )?${orig}\\b|\\b(never mind|forget (the )?${alt}|ignore (that|my last)|no change|as planned|don't (switch|change)|do not (switch|change))\\b`).test(s);
+  const stop = !negStop && /\b(stop|cancel (it|everything|the order|the whole|all)|call it off|abort|scrap it|print nothing|give nothing|no posters|don't (print|order|give|run) (anything|any)|do not (print|order|give|run) (anything|any)|hold everything|(don't|do not|no) (send|pay) (anything|any|am|it)( again)?)\b/.test(s);
+  const keep = new RegExp(`\\b(keep|stay with|stick with|leave|go with|back to) (the )?${orig}\\b|\\b(just )?leave (it|am)\\b|\\b(never mind|forget (the )?${alt}|ignore (that|my last)|no change|as planned|don't (switch|change)|do not (switch|change))\\b`).test(s);
   const change = new RegExp(`\\b(switch|change|swap|move)\\b|\\b${alt}\\b`).test(s);
 
   let goal = 'unclear';

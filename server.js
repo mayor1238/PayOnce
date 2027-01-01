@@ -7,6 +7,7 @@ import { interpretByRules, interpretPrompt, validAuthority } from './public/engi
 import { answer } from './public/engine/agent.js';
 import { TRANSFERS, LAST } from './public/engine/payments.js';
 import { LANGS } from './public/engine/words.js';
+import { PAY } from './public/engine/errand.js';
 import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
@@ -70,8 +71,9 @@ async function speak(res, { text, lang }) {
 }
 
 // ---------- The print shop case from the brief ----------
+const SETTINGS = { ...DOMAINS, pay: PAY };
 async function interpret({ text, domain }) {
-  const d = Object.hasOwn(DOMAINS, domain) && DOMAINS[domain];
+  const d = Object.hasOwn(SETTINGS, domain) && SETTINGS[domain];
   if (!d || typeof text !== 'string' || !text.trim()) return [400, { error: 'Send a message and a setting.' }];
   if (AI) try {
     const x = await chatJSON(interpretPrompt(text, d));

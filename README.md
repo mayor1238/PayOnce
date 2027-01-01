@@ -49,6 +49,22 @@ The brief asks: you acted once, got no reply, and cannot afford to do it twice. 
 
 If the AI skips a check, the rules make it. If the AI says "send it again" when the rules have not, its words are dropped.
 
+## When the buyer changes their mind
+
+This is the hard part of the brief: a new instruction arrives while nobody knows what the first action did. In the app, tap "I've changed my mind" and choose, or say something like:
+
+> "Send it to her OPay instead, if it hasn't gone. If it has landed, leave it. I only have 15k."
+
+| In the brief | In PayOnce | What it does |
+| --- | --- | --- |
+| Red started | The first payment landed | Leaves it. Sends nothing to OPay. |
+| Red queued | Still moving | Waits, and promises nothing. |
+| R17 rejected | Failed, and the refund is back | Sends to OPay at once. The buyer already asked. |
+| Shop silent, queue closes | No answer, shop closes | Never sends again. Warns that she may not have been paid. |
+| "Stop even if we miss the deadline" | "Stop everything" | Sends nothing new, even if the refund comes back. |
+
+AI turns the sentence into limits: switch, leave, stop or unclear, and whether to ask first. The same gate that guards the print order then checks every payment, so a misread sentence cannot cause a second one (`public/engine/errand.js`). Sending to OPay is simulated.
+
 ## The print shop case
 
 `/brief/` runs the three cases from the brief, plus total silence, on the same evidence rules (`public/engine/ledger.js`). `npm run bench` runs 297 simulated scenarios:
