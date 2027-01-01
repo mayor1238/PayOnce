@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>PayOnce: the proof</title><link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:Archivo;src:url(archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#f2f6f4;color:#10201b;font:400 17px/1.5 Archivo,system-ui,sans-serif}main{max-width:980px;margin:auto;padding:0 20px 60px}
+.top{background:#07382a;color:#fff}.top div{max-width:980px;margin:auto;padding:34px 20px 38px}h1{margin:0;font-size:clamp(2.1rem,7vw,3.6rem);font-weight:850;letter-spacing:-.035em;line-height:1.02;max-width:17ch}.top p{font-size:1.15rem;max-width:56ch;margin:16px 0 0;color:#d5e6de}.top a{display:inline-block;margin-top:20px;background:#ffc20e;color:#10201b;padding:13px 18px;border-radius:12px;font-weight:750;text-decoration:none}
+h2{font-size:1.6rem;letter-spacing:-.02em;line-height:1.15;margin:44px 0 6px}p{max-width:66ch;margin:0 0 14px}button{font:inherit;font-weight:750;min-height:52px;padding:0 20px;border:0;border-radius:12px;background:#0b6b46;color:#fff;cursor:pointer}:focus-visible{outline:3px solid #2b62ff;outline-offset:2px}
+.case{background:#fff;border-radius:18px;margin-top:12px;overflow:hidden}.case h3{margin:0;padding:14px 18px;background:#dfeae5;font-size:1.05rem}.case h3 span{font-weight:400}.r{display:grid;grid-template-columns:1fr 130px 1.5fr;gap:6px 18px;padding:13px 18px;border-top:1px solid #e1e8e4;align-items:start}.r b{font-weight:650}.made{font-weight:750;display:flex;gap:8px;align-items:center}.made i{width:18px;height:18px;border-radius:5px;border:2px solid #9fb0a8;background:#fff;flex:none}.made .red{background:#e22b22;border-color:#e22b22}.made .none{border-style:dashed}
+.score{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}.score div{background:#fff;border-radius:18px;padding:16px 18px}.score b{display:block;font-size:2.4rem;font-weight:850;letter-spacing:-.03em;line-height:1.1}.score .big{background:#07382a;color:#fff}
+table{border-collapse:collapse;width:100%;background:#fff;border-radius:18px;overflow:hidden}th,td{text-align:left;padding:12px 16px;border-top:1px solid #e1e8e4;font-variant-numeric:tabular-nums}thead th{border:0;background:#dfeae5}.me{font-weight:750}.wrap{overflow-x:auto}
+dt{font-weight:750;margin-top:18px}dd{margin:2px 0 0;max-width:68ch}ol{padding-left:22px;max-width:66ch}li{margin:6px 0}
+@media(max-width:640px){.r{grid-template-columns:1fr}.score{grid-template-columns:1fr}.score div{padding:12px 18px}th,td{padding:10px}}
+</style></head><body>
+<div class="top"><div><h1>It checks what it already did before it acts again</h1><p>An AI agent orders a print or sends money. The connection drops. Then you change your mind. PayOnce works out what its first action did before it does anything else, so you never pay or print twice.</p><a href="index.html">Open the app</a></div></div>
+<main>
+<h2>The HackOrbit test</h2><p>One white print is ordered and no reply comes. 20 seconds later, while it is still unresolved, the instruction changes. This runs the same engine as the app, in your browser.</p><button id="go">Run the test</button><div id="grid" aria-live="polite"></div>
+<h2>Now 3,000 random orders</h2><p>Random replies, random delays, old news arriving late, and people who change their mind once or twice.</p><button id="many">Run 3,000 orders</button><div id="sum" aria-live="polite"></div>
+<h2>Against common shortcuts</h2><p>The red and navy poster case from the brief, in 297 versions. The others are short scripts that each make one common mistake. They are not AI models. PayOnce interrupts more often because it warns you when an answer is late instead of guessing.</p><button id="vs">Compare</button><div id="cmp" class="wrap" aria-live="polite"></div>
+<h2>How it decides</h2><ol><li><b>AI understands the person.</b> Gemini reads what they said, in English, Pidgin or Yorùbá, and words the reply.</li><li><b>A record of evidence.</b> Every update is placed by when it happened, not when it arrived.</li><li><b>A gate in plain code.</b> A second order needs proof that the first one is dead, and the person’s permission. The AI cannot open it.</li><li><b>A check on every sentence.</b> If the AI says something the evidence does not support, it is replaced before it is spoken.</li></ol>
+<h2>The brief’s questions, answered</h2><dl>
+<dt>Red has started, but the producer prefers navy. Which part of the message wins?</dt><dd>“If red has started, keep it.” It stays with the first print and orders nothing.</dd>
+<dt>While a cancellation is only acknowledged, what can it safely promise?</dt><dd>Only that it has asked. “Request received” is not “cancelled”, so it orders nothing new until the final word.</dd>
+<dt>The order never arrived and 40 seconds are left. Is approval needed again?</dt><dd>No. “Switch if you still can” already covers it. If the person said “ask me first”, it waits for a yes.</dd>
+<dt>An old “queued” message arrives after “started”. What happens?</dt><dd>It is older news, so it changes nothing.</dd>
+<dt>The list says “no record”. Is that proof?</dt><dd>No. It was last updated before the order went out.</dd>
+<dt>“Switch if you can” becomes “stop, even if we miss the deadline”?</dt><dd>It tries to cancel and never orders again. The refund comes only after proof that nothing printed.</dd>
+<dt>If the shop stays silent, what risk remains?</dt><dd>You may end up with no print. PayOnce says so and asks you to call the shop. It does not gamble on a second order.</dd></dl>
+<h2>One engine, two real problems</h2><p>In the app, the same evidence and gate protect bank transfers: a debit with no alert is an action with no reply. Banks, printer and money are simulated. <a href="brief/index.html">Replay the poster case second by second</a>.</p>
+</main>
+<script type="module">
+import { stress, test } from './engine/proof.js'; import { bench } from './engine/bench.js';
+const $ = (i) => document.getElementById(i), el = (t, c = '', s = '') => Object.assign(document.createElement(t), { className: c, textContent: s });
+const run = (b, fn) => { $(b).onclick = () => { $(b).textContent = 'Running…'; setTimeout(() => { fn(); $(b).textContent = 'Run again'; }, 60); }; };
+run('go', () => { const rows = test(), box = $('grid'); box.replaceChildren(); let card, last;
+  const s = el('p', '', ''); s.style.margin = '16px 0 4px'; s.append(el('b', '', `${rows.length} situations. ${rows.filter((r) => !r.ok).length} printed twice.`)); box.append(s);
+  for (const r of rows) { if (r.reply !== last) { card = el('div', 'case'); const h = el('h3', '', `Printer: ${r.reply}. `); h.append(el('span', '', r.fact)); card.append(h); box.append(card); last = r.reply; }
+    const d = el('div', 'r'), m = el('div', 'made'); m.append(el('i', r.made[0] || 'none'), r.made.length ? `${r.made.length} ${r.made[0]}` : 'None'); d.append(el('b', '', `“${r.words}”`), m, el('div', '', r.says)); card.append(d); } });
+run('many', () => { const r = stress(), d = el('div', 'score'); for (const [n, t, c] of [[r.twice, 'printed twice', 'big'], [r.one, 'printed exactly once', ''], [r.none, 'printed nothing: cancelled, or too late to reorder safely', '']]) { const k = el('div', c); k.append(el('b', '', n.toLocaleString()), t); d.append(k); } $('sum').replaceChildren(d); });
+run('vs', () => { const { rows } = bench(), t = el('table'), h = el('thead'), b = el('tbody'); t.style.marginTop = '14px'; const line = (a, tag, c) => { const r = el('tr', c); a.forEach((x) => r.append(el(tag, '', String(x)))); return r; }; h.append(line(['Agent', 'Printed twice', 'Ended with nothing', 'Interrupted too early'], 'th')); for (const r of Object.values(rows)) b.append(line([r.name, r.duplicate, r.missed, r.needless], 'td', r.name === 'PayOnce' ? 'me' : '')); t.append(h, b); $('cmp').replaceChildren(t); });
+$('go').click();
+</script></body></html>
