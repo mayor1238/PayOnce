@@ -2,11 +2,11 @@
 import { randomBytes } from 'node:crypto';
 import { naira } from './public/engine/payments.js';
 
-const KEY = process.env.PAYSTACK_SECRET_KEY || '';
+const KEY = (process.env.PAYSTACK_SECRET_KEY || '').trim();
 const BASE = (process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co').replace(/\/$/, '');
 // A live key could move real money, so this demo refuses to start with one.
-export const PAYSTACK = KEY.startsWith('sk_test_');
-if (KEY && !PAYSTACK) console.warn('PAYSTACK_SECRET_KEY is not a test key (sk_test_...). Paystack is switched off.');
+export const PAYSTACK = /^[sr]k_test_/.test(KEY);
+if (KEY && !PAYSTACK) console.warn('PAYSTACK_SECRET_KEY is not a test key (sk_test_... or rk_test_...). Paystack is switched off.');
 export const ours = (ref) => typeof ref === 'string' && /^payonce_[a-f0-9]{24}$/.test(ref);
 const AMOUNT_KOBO = 1500000;
 

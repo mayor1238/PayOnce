@@ -12,7 +12,7 @@ import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
-const env = process.env, PORT = env.PORT || 3000;
+const env = Object.fromEntries(Object.entries(process.env).map(([k, v]) => [k, v.trim()])), PORT = env.PORT || 3000;
 const LLM_BASE = (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
 const SPITCH = (env.SPITCH_BASE_URL || 'https://api.spitch.app').replace(/\/$/, '');
 const AI = Boolean(env.LLM_API_KEY && env.LLM_MODEL), VOICE = Boolean(env.SPITCH_API_KEY);
