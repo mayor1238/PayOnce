@@ -1,6 +1,8 @@
 // The app people actually use: pictures, big buttons, spoken answers. No typing.
 import { AMOUNT, TRANSFERS, LAST, clock, naira } from './engine/payments.js';
 import { answer } from './engine/agent.js';
+import { Errand, PAY, CLOSES } from './engine/errand.js';
+import { interpretByRules } from './engine/interpret.js';
 import { LANGS, SAY } from './engine/words.js';
 import { askServer, has, hush, listen, post, ready, say } from './voice.js';
 
@@ -19,6 +21,16 @@ const T = {
 };
 const L = () => T[S.lang];
 
+// The change of mind. Same review needed for Pidgin and Yoruba.
+const shut = clock(CLOSES).slice(0, 5);
+const M = {
+  en: { turn: 'I’ve changed my mind', ask: 'What should I do?', sw: 'Send to her OPay instead', keep: 'Leave it', stop: 'Stop everything', once: 'Paid once: ₦15,000', yes: 'Yes, send it', got: 'You said',
+    wait: ['Not sent yet', `I’ll send to OPay only if the first money comes back. The shop closes at ${shut}.`], waitKeep: ['Leaving it', 'I’m watching the first payment.'], sending: ['Sending to OPay', 'The first money came back, so this is safe.'], sent: ['Sent to OPay', 'The first money came back first. You paid only once.'], left: ['It landed. I left it', 'The first money reached her, so I sent nothing to OPay.'], stopped: ['Stopped', 'I won’t send anything new. I can’t pull back money already sent.'], tell: ['Your money is back', 'I sent nothing. You can pay again when you want.'], confirm: ['Send to OPay now?', 'Your money is back. You asked me to check with you first.'], closed: ['The shop is closing', 'Nobody can confirm the first payment. I did not send twice. She may not have been paid, so call your bank.'], unclear: ['What should I do?', 'I didn’t understand. I have sent nothing. Tap a picture.'] },
+  pcm: { turn: 'I don change my mind', ask: 'Wetin make I do?', sw: 'Send am to her OPay', keep: 'Leave am', stop: 'Stop everything', once: 'You pay once: ₦15,000', yes: 'Yes, send am', got: 'You talk say',
+    wait: ['I never send am', `I go send to OPay only if the first money come back. Shop go close by ${shut}.`], waitKeep: ['I leave am', 'I dey watch the first payment.'], sending: ['I dey send to OPay', 'The first money don come back, so e safe.'], sent: ['I don send to OPay', 'The first money come back first. You pay only once.'], left: ['E don enter. I leave am', 'The first money reach her, so I no send anything to OPay.'], stopped: ['I don stop', 'I no go send anything new. I no fit draw back money wey don go.'], tell: ['Your money don come back', 'I no send anything. You fit pay again when you want.'], confirm: ['Make I send to OPay now?', 'Your money don come back. You say make I ask you first.'], closed: ['Shop dey close', 'Nobody fit confirm the first payment. I no send am two times. Maybe she never get the money, so call your bank.'], unclear: ['Wetin make I do?', 'I no understand. I never send anything. Press picture.'] },
+  yo: { turn: 'Mo ti yí ọkàn padà', ask: 'Kí ni kí n ṣe?', sw: 'Fi ránṣẹ́ sí OPay rẹ̀', keep: 'Fi sílẹ̀', stop: 'Dá gbogbo rẹ̀ dúró', once: 'O san lẹ́ẹ̀kan: ₦15,000', yes: 'Bẹ́ẹ̀ ni, fi ránṣẹ́', got: 'O ní',
+    wait: ['Mi ò tíì fi ránṣẹ́', `Màá fi ránṣẹ́ sí OPay tí owó àkọ́kọ́ bá padà nìkan. Ṣọ́ọ̀bù máa tì ní ${shut}.`], waitKeep: ['Mo fi sílẹ̀', 'Mo ń ṣọ́ owó àkọ́kọ́.'], sending: ['Mo ń fi ránṣẹ́ sí OPay', 'Owó àkọ́kọ́ ti padà, kò séwu.'], sent: ['Mo ti fi ránṣẹ́ sí OPay', 'Owó àkọ́kọ́ ló kọ́kọ́ padà. Ẹ̀ẹ̀kan ṣoṣo lo san.'], left: ['Ó ti wọlé. Mo fi sílẹ̀', 'Owó àkọ́kọ́ ti dé ọ̀dọ̀ rẹ̀, mi ò fi nǹkan kan ránṣẹ́ sí OPay.'], stopped: ['Mo ti dúró', 'Mi ò ní fi nǹkan tuntun ránṣẹ́. Mi ò lè dá owó tó ti lọ padà.'], tell: ['Owó rẹ ti padà', 'Mi ò fi nǹkan kan ránṣẹ́. O lè san án nígbà tó bá wù ẹ́.'], confirm: ['Ṣé kí n fi ránṣẹ́ sí OPay?', 'Owó rẹ ti padà. O ní kí n bi ẹ́ kọ́kọ́.'], closed: ['Ṣọ́ọ̀bù ń tì', 'Kò sí ẹni tó lè fìdí owó àkọ́kọ́ múlẹ̀. Mi ò san án lẹ́ẹ̀mejì. Ó lè má tíì rí owó gbà, pe báńkì rẹ.'], unclear: ['Kí ni kí n ṣe?', 'Kò yé mi. Mi ò fi nǹkan kan ránṣẹ́. Tẹ àwòrán kan.'] },
+};
 const svg = (d, v = 100) => `<svg viewBox="0 0 ${v} ${v}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
   back: svg('<path d="M62 20 32 50l30 30"/>'), hear: svg('<path d="M14 38v24h16l22 18V20L30 38ZM66 36c8 8 8 20 0 28M78 24c15 15 15 37 0 52"/>'),
@@ -28,6 +40,7 @@ const ICON = {
   // A raised palm: stop, in any language.
   hand: svg('<path d="M30 52V24a6 6 0 0 1 12 0v22V16a6 6 0 0 1 12 0v30V20a6 6 0 0 1 12 0v28V32a6 6 0 0 1 12 0v32c0 16-10 26-25 26-12 0-18-5-24-15L17 58c-4-7 5-12 9-7l6 8" stroke-width="6"/>'),
   tick: svg('<circle cx="50" cy="50" r="42"/><path d="m30 52 14 14 27-31" stroke-width="11"/>'),
+  swap: svg('<path d="M14 34h66M62 16l18 18-18 18M86 68H20M38 50 20 68l18 18"/>'),
   refund: svg('<path d="M24 34H64a20 20 0 0 1 0 40H30M24 34l16-16M24 34l16 16"/>'),
 };
 const PIC = { received: 'tick', reversed: 'tick', pending: 'hand', unknown: 'hand', failed: 'refund', declined: 'refund', unfinished: 'hand', ask: 'hand' };
@@ -48,11 +61,7 @@ function chooseLang() {
 }
 function chooseRole(note) {
   reset();
-  const talk = btn('talk', `${ICON.mic}<span>${L().talk}</span>`, () => listen(S.lang, {
-    on: () => { talk.classList.add('on'); talk.lastChild.textContent = L().hearing; },
-    off: () => { talk.classList.remove('on'); talk.lastChild.textContent = L().talk; },
-    heard: (text) => check(text), fail: (why) => chooseRole(why === 'missed' ? L().missed : L().blocked),
-  }));
+  const talk = talkButton(L().talk, (text) => check(text), (why) => chooseRole(why === 'missed' ? L().missed : L().blocked));
   show('role', [el(`<h1>${L().who}</h1>`), ...['buyer', 'seller'].map((r) => btn('big', `${ICON[r]}<span>${L()[r]}</span>`, () => { S.role = r; choosePayment(); }))], [...(note ? [el(`<p class="note">${note}</p>`)] : []), talk]);
   speak(note || `${L().who} ${L().buyer}? ${L().seller}?`);
 }
@@ -102,6 +111,7 @@ function result(r) {
   const foot = [];
   if (r.verdict === 'ask') foot.push(btn('act main', L().yes, () => check()));
   else if (open) foot.push(S.watching ? el(`<div class="watch" role="status"><i></i>${L().watching}</div>`) : btn('act main', L().watch, () => { S.watching = true; result(S.r); speak(L().watching); watch(); }));
+  if (!S.live && S.role === 'buyer' && open) foot.push(btn('act turn', M[S.lang].turn, () => changeMind()));
   foot.push(el('<div class="pair"></div>')); foot.at(-1).append(btn('act', L().bank, () => { const p = $('foot').querySelector('.note') || $('foot').appendChild(el('<p class="note"></p>')); p.textContent = L().bankDemo; }), btn('act', L().show, chooseLang));
   show('answer', [el(`<div class="answer">${ICON[PIC[r.verdict]]}<h1>${L().h[r.verdict][i]}</h1><p></p></div>`)], foot, TONE[r.verdict] ?? r.verdict);
   $('view').querySelector('p').textContent = r.say;
@@ -112,6 +122,53 @@ function result(r) {
   }
   controls();
 }
+// ---------- A new instruction while the first payment is in the air ----------
+function talkButton(label, heard, fail) {
+  const b = btn('talk', `${ICON.mic}<span>${label}</span>`, () => listen(S.lang, {
+    on: () => { b.classList.add('on'); b.lastChild.textContent = L().hearing; },
+    off: () => { b.classList.remove('on'); b.lastChild.textContent = label; },
+    heard, fail,
+  }));
+  return b;
+}
+function changeMind(note) {
+  const m = M[S.lang]; S.run++; S.watching = false; S.r = null;
+  const pick = (goal, words) => () => errand({ goal, askFirst: false }, words);
+  show('mind', [el(`<h1>${m.ask}</h1>`), btn('big', `${ICON.swap}<span>${m.sw}</span>`, pick('switch', m.sw)), btn('big', `${ICON.tick}<span>${m.keep}</span>`, pick('keep', m.keep)), btn('big', `${ICON.hand}<span>${m.stop}</span>`, pick('stop', m.stop))],
+    [...(note ? [el(`<p class="note">${note}</p>`)] : []), talkButton(L().talk, understand, (why) => changeMind(why === 'missed' ? L().missed : L().blocked))]);
+  speak(note || `${m.ask} ${m.sw}? ${m.keep}? ${m.stop}?`);
+}
+// AI turns free speech into limits on what PayOnce may do. It cannot widen them past one payment.
+async function understand(text) {
+  const run = ++S.run; let au;
+  try { const r = await post('interpret', { text, domain: 'pay' }); if (!r.ok) throw 0; au = await r.json(); } catch { au = interpretByRules(text, PAY); }
+  if (run !== S.run) return;
+  if (au.goal === 'unclear') return changeMind(M[S.lang].unclear[1]);
+  errand(au, text);
+}
+const EPIC = { wait: 'hand', sending: 'swap', sent: 'tick', left: 'tick', stopped: 'hand', tell: 'tick', confirm: 'swap', closed: 'hand', unclear: 'hand' };
+async function errand(au, words) {
+  const run = ++S.run, m = M[S.lang], job = new Errand(TRANSFERS[S.scenario], au); let was = '';
+  const draw = () => {
+    const [head, body] = m[job.state === 'wait' && au.goal === 'keep' ? 'waitKeep' : job.state];
+    const foot = [];
+    if (job.state === 'confirm') foot.push(btn('act main', m.yes, () => { job.approved = true; job.step(S.t); was = ''; draw(); }));
+    else if (!job.settled) foot.push(el(`<div class="watch" role="status"><i></i>${L().watching}</div>`));
+    if (!job.settled && job.state !== 'sending') foot.push(btn('act turn', m.turn, () => changeMind()));
+    foot.push(btn('act', L().show, chooseLang));
+    show('errand', [el(`<div class="answer">${ICON[EPIC[job.state]]}<h1>${head}</h1><p>${body}</p>${['sent', 'left'].includes(job.state) ? `<div class="once">${m.once}</div>` : ''}<details class="proof"><summary>${L().proof}</summary></details></div>`)], foot, job.state);
+    const d = $('view').querySelector('.proof'), line = (b, s) => { const p = el('<p><b></b><span></span></p>'); p.firstChild.textContent = b; p.lastChild.textContent = s; d.append(p); };
+    line(m.got, words); for (const x of job.log) line(clock(x.t), x.text); for (const f of job.findings) line(f.where, f.text);
+    if (job.state !== was) { if (was) navigator.vibrate?.(300); was = job.state; speak(`${head}. ${body}`); }
+  };
+  job.step(S.t); draw(); let seen = job.log.length;
+  while (!job.settled) {
+    await pause(1000); if (run !== S.run) return;
+    S.t = Math.min(CLOSES, S.t + (job.state === 'sending' ? 10 : 20)); job.step(S.t);
+    if (job.state !== was || job.log.length !== seen) { seen = job.log.length; draw(); }
+  }
+}
+
 // Keeps checking by itself and speaks up only when the answer changes. The demo clock runs fast.
 async function watch() {
   const run = S.run;
