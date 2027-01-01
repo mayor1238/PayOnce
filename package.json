@@ -1,7 +1,7 @@
 {
   "name": "payonce",
   "version": "0.1.0",
-  "description": "A voice agent that finds out where a hanging transfer is before anyone pays twice.",
+  "description": "An AI agent that checks what it already did before it acts again.",
   "type": "module",
   "private": true,
   "engines": { "node": ">=20" },
