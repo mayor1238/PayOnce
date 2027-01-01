@@ -1,0 +1,65 @@
+@font-face{font-family:Archivo;src:url(../archivo.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{--ground:#f3f0e7;--sheet:#fff;--ink:#14110a;--soft:#5d574a;--line:#d9d4c7;--red:#d32437;--navy:#1c2f6b;--ok:#0b6e4f;--open:#8a5a00;--r:6px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.5 Archivo,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+header,main,footer{max-width:1120px;margin:auto;padding-inline:clamp(16px,4vw,40px)}
+header{padding-top:28px;display:grid;grid-template-columns:auto 1fr;gap:4px 28px;align-items:end}
+h1{margin:0;font-size:clamp(3.4rem,11vw,6.5rem);font-weight:800;font-stretch:75%;line-height:.85;letter-spacing:-.02em}
+header p{margin:0;font-size:1.06rem;max-width:42ch}
+nav[hidden]{display:none}nav:not([hidden]){grid-column:1/-1;display:flex;gap:4px;margin-top:22px;border-bottom:2px solid var(--ink)}
+button,select,textarea,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--sheet);border:1px solid var(--ink);border-radius:var(--r);padding:9px 14px;min-height:44px;font-weight:600}
+button:hover{background:#dfe5ea}
+:focus-visible{outline:3px solid #3d7bff;outline-offset:2px}
+.primary{background:var(--ink);color:#fff}.primary:hover{background:#2c3742}
+nav button{border:0;border-radius:var(--r) var(--r) 0 0;background:none}
+[aria-pressed=true],nav [aria-current=true]{background:var(--ink)!important;color:#fff}
+h2{font-size:1.5rem;font-weight:750;font-stretch:88%;line-height:1.15;margin:0 0 6px}
+section{margin-top:28px}
+small{color:var(--soft);font-weight:400}
+.setup{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px}
+#story{grid-column:1/-1;margin:0;font-size:1.15rem;max-width:66ch}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend,form>label{font-weight:650;padding:0;margin-bottom:8px;display:block}
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+textarea{width:100%;padding:10px 12px;border:1px solid var(--soft);border-radius:var(--r);background:var(--sheet);resize:vertical}
+.row{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
+#reading{flex:1;min-width:200px;font-size:.95rem}
+.tries{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px}
+.tries button{border:0;background:none;padding:4px 0;text-align:left;font-weight:400;text-decoration:underline;text-underline-offset:3px;font-size:.95rem}
+.transport{display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:2;background:var(--ground);padding:10px 0}
+#clock{font-size:clamp(2rem,7vw,3.2rem);font-weight:750;font-stretch:78%;font-variant-numeric:tabular-nums;line-height:1}
+#scrub{flex:1;min-width:0;accent-color:var(--ink);height:44px}
+#rails svg{display:block;width:100%}
+#rails text{font:500 12.5px Archivo,sans-serif;fill:var(--ink)}#rails .dim{fill:var(--soft)}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:10px;align-items:start}
+.lane{background:var(--sheet);border-radius:var(--r);padding:18px;min-width:0}
+.ours{outline:2px solid var(--ink)}
+.who{min-height:92px}.who p{margin:4px 0 0;color:var(--soft);font-size:.95rem}.who label{font-size:.95rem;color:var(--soft);display:block}
+select{width:100%;padding:8px;border:1px solid var(--soft);border-radius:var(--r);background:#fff;font-weight:650;min-height:44px}
+.sheets{display:flex;gap:10px;height:112px;align-items:flex-end}
+.sheet{width:78px;height:106px;border-radius:3px;color:#fff;padding:8px;font-weight:750;font-stretch:78%;line-height:1.05;font-size:1.05rem;display:flex;align-items:flex-end;animation:in .28s ease-out}
+.sheet.original{background:var(--red)}.sheet.alternative{background:var(--navy)}
+.sheet.none{background:none;border:2px dashed var(--line);color:var(--soft);font-weight:500;animation:none}
+@keyframes in{from{transform:translateY(-26px);opacity:0}}
+.tally{margin:10px 0 0;font-weight:700;font-size:1.1rem}.tally.bad{color:var(--red)}.tally.good{color:var(--ok)}
+dl{margin:14px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;border-top:1px solid var(--line);padding-top:12px}
+dt{color:var(--soft)}dd{margin:0;font-weight:600}
+.feed{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--line)}
+.feed li{display:grid;grid-template-columns:74px 1fr;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.96rem}
+.feed time{color:var(--soft);font-variant-numeric:tabular-nums}.feed b{display:block}
+.feed .submit b{color:var(--navy)}.feed .ask b{color:var(--open)}.feed .good{color:var(--ok);font-weight:600}
+.knobs{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 28px;margin-top:12px}
+.knobs label{display:block;font-weight:600}.knobs label span{font-weight:400;color:var(--soft)}
+.knobs input[type=range]{width:100%;accent-color:var(--ink);height:36px}
+.knobs .check{display:flex;gap:10px;align-items:center;min-height:44px}.knobs input[type=checkbox]{width:22px;height:22px;accent-color:var(--ink);flex:none}
+.knobs [hidden]{display:none}
+.break p,.proof p{max-width:66ch;margin:0 0 10px}
+#table{overflow-x:auto;margin-top:14px}table{border-collapse:collapse;width:100%;background:var(--sheet);border-radius:var(--r)}
+th,td{padding:11px 12px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;vertical-align:bottom}
+th:first-child,td:first-child{text-align:left}thead th{font-weight:600;font-size:.92rem;line-height:1.25}tbody tr:first-child{font-weight:750}
+footer{padding-block:32px;color:var(--soft);font-size:.92rem}
+@media(max-width:760px){header{grid-template-columns:1fr;gap:14px}header br{display:none}.setup,.lanes,.knobs{grid-template-columns:1fr}.who{min-height:0;margin-bottom:12px}.ours{order:-1}th,td{padding:10px 8px}.transport{gap:10px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.truth{margin:0 0 6px;color:var(--soft);font-size:.95rem}
+@media(max-width:760px){table{font-size:.9rem}th,td{padding:9px 6px}thead th{font-size:.8rem}}
+body{color-scheme:light}html{background:linear-gradient(#ffc20e 0 14px,#14110a 14px 20px,#ffc20e 20px 26px,#14110a 26px 32px,#f3f0e7 32px) no-repeat #f3f0e7}body{background:none;padding-top:32px}a{color:inherit}button:hover{background:#ffe79a}.primary:hover{background:#000}

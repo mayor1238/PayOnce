@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayOnce</title>
+<meta name="description" content="You've been debited and the seller sees nothing. Ask PayOnce before you send it again.">
+<meta name="theme-color" content="#ffc20e">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="app" data-screen="lang">
+  <div class="bar"><button id="back" type="button"></button><strong>PayOnce</strong><button id="again" type="button"></button></div>
+  <main id="view" aria-live="polite"></main>
+  <div id="foot" class="foot"></div>
+</div>
+<details class="judge">
+  <summary>Demo controls</summary>
+  <p>Choose what is really happening to the money. The app doesn’t know which you picked.</p>
+  <div id="picks"></div>
+  <p>This is a simulation. It isn’t connected to any bank and no real money moves.</p>
+  <p><a href="lab/index.html">Behind the scenes</a> &nbsp; <a href="brief/index.html">The print shop case</a></p>
+</details>
+<script type="module" src="app.js"></script>
+</body>
+</html>
