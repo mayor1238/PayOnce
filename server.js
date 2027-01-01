@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,26 +9,41 @@ import { answer } from './public/engine/agent.js';
 import { TRANSFERS, LAST } from './public/engine/payments.js';
 import { LANGS } from './public/engine/words.js';
 import { PAY } from './public/engine/errand.js';
+import { replay } from './public/engine/talk.js';
+import { converse, okLang } from './brain.js';
+import { live } from './live.js';
 import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const env = Object.fromEntries(Object.entries(process.env).map(([k, v]) => [k, v.trim()])), PORT = env.PORT || 3000;
-const LLM_BASE = (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai', YARN = (env.YARNGPT_BASE_URL || 'https://api.yarngpt.ai').replace(/\/$/, '');
+// Brains, in the order they are tried. If one is busy or out of credit, the next answers.
+const BRAINS = [
+  env.GEMINI_API_KEY && { name: 'gemini', base: (env.GEMINI_BASE_URL || GEMINI).replace(/\/$/, ''), key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-3.8-flash', hears: true, more: { reasoning_effort: 'low' } },
+  env.LLM_API_KEY && env.LLM_MODEL && { name: env.LLM_MODEL, base: (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''), key: env.LLM_API_KEY, model: env.LLM_MODEL, hears: (env.LLM_BASE_URL || '').startsWith(GEMINI) },
+  env.MISTRAL_API_KEY && { name: 'mistral', base: 'https://api.mistral.ai/v1', key: env.MISTRAL_API_KEY, model: env.MISTRAL_MODEL || 'mistral-small-latest' },
+].filter(Boolean);
 const SPITCH = (env.SPITCH_BASE_URL || 'https://api.spitch.app').replace(/\/$/, '');
-const AI = Boolean(env.LLM_API_KEY && env.LLM_MODEL), VOICE = Boolean(env.SPITCH_API_KEY);
+const AI = BRAINS.length > 0, VOICE = env.YARNGPT_API_KEY ? 'yarngpt' : env.SPITCH_API_KEY ? 'spitch' : '';
+const EAR = BRAINS.find((b) => b.hears), EARS = EAR ? 'gemini' : env.SPITCH_API_KEY ? 'spitch' : env.YARNGPT_API_KEY ? 'yarngpt' : '';
 
 // ---------- AI ----------
-async function chat(body) {
-  const r = await fetch(`${LLM_BASE}/chat/completions`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.LLM_API_KEY}` },
-    body: JSON.stringify({ model: env.LLM_MODEL, ...body }), signal: AbortSignal.timeout(20000),
+async function askOne(b, body, ms) {
+  const r = await fetch(`${b.base}/chat/completions`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${b.key}` },
+    body: JSON.stringify({ model: b.model, ...b.more, ...body }), signal: AbortSignal.timeout(ms),
   });
-  if (!r.ok) throw new Error(`AI provider answered ${r.status}`);
+  if (!r.ok) throw new Error(`${b.name} answered ${r.status}`);
   return (await r.json()).choices[0].message;
 }
+async function chat(body, ms = 12000) {
+  let why; for (const b of BRAINS) try { return await askOne(b, body, ms); } catch (e) { why = e; console.warn('AI:', e.message); }
+  throw why || new Error('no AI key');
+}
 const think = (messages, tools) => chat({ messages, tools: tools.map((f) => ({ type: 'function', function: f })) });
-const chatJSON = async (messages) => JSON.parse((await chat({ messages, response_format: { type: 'json_object' } })).content);
+const asJSON = (s) => JSON.parse(String(s).replace(/^[^{]*/, '').replace(/[^}]*$/, ''));
+const chatJSON = async (messages) => asJSON((await chat({ messages, response_format: { type: 'json_object' } })).content);
 
 // ---------- Payments that came through Paystack (test mode) ----------
 // This is the call a bank app or shop would make: a payment reference in, a safe answer out.
@@ -40,6 +56,14 @@ async function check({ reference, text, role, language }) {
 const needTest = () => !PAYSTACK && [503, { error: 'Paystack test mode is not set up on this server.' }];
 const home = (req) => env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://${req.headers.host}`;
 
+// The built-in demo keeps its own transfer, so it sends what was said and when, and the server works it out again.
+const GOOD = ['switch', 'keep', 'stop', 'reverse', 'yes'];
+async function talkTo({ text, lang, history, to, amount, scenario, t, told }) {
+  if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t) || !(amount > 0) || !to?.name || !to.bank || !to.short) return [400, { error: 'Bad request.' }];
+  const cap = (s) => String(s).replace(/[<>\n\r]/g, ' ').slice(0, 60), upTo = (n) => Math.max(0, Math.min(LAST, Math.round(Number(n) || 0)));
+  const x = replay({ to: { name: cap(to.name), short: cap(to.short), bank: cap(to.bank) }, amount, scenario, start: 50700, t: upTo(t), told: (Array.isArray(told) ? told : []).slice(-20).filter((m) => GOOD.includes(m?.wants)).map((m) => ({ t: upTo(m.t), wants: m.wants, askFirst: m.askFirst === true })) });
+  return [200, await converse(x, { text: text.slice(0, 400), lang: okLang(lang), history: Array.isArray(history) ? history : [] }, AI ? chatJSON : null)];
+}
 async function agent({ text, scenario, t, lang, amount }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t)) return [400, { error: 'Say or type what happened.' }];
   return [200, await answer({ text: text.slice(0, 500), scenario, t: Math.max(0, Math.min(LAST, Math.round(t))), lang, ...(Number.isFinite(amount) && amount > 0 && { amount }) }, AI ? think : null)];
@@ -47,8 +71,17 @@ async function agent({ text, scenario, t, lang, amount }) {
 
 // ---------- Voice (Spitch) ----------
 async function listen(buf, type, lang) {
-  if (!VOICE) return [503, { error: 'Voice is not set up on this server. Type instead.' }];
+  if (!EARS) return [503, { error: 'Listening is not set up on this server. Type instead.' }];
   if (buf.length < 800) return [400, { error: 'That was too short. Hold on a little longer.' }];
+  const wav = buf.subarray(0, 4).toString('latin1') === 'RIFF';
+  if (EAR && wav) try {
+    const m = await askOne(EAR, { messages: [{ role: 'user', content: [
+      { type: 'text', text: `Write down exactly what this person says. They are Nigerian, on a call about a bank transfer, and may speak Nigerian English, Pidgin, Yorùbá, Igbo or Hausa, or mix them${LANGS[lang] ? `. Most likely ${LANGS[lang]}` : ''}. Likely words: NIBSS, OPay, GTBank, naira, alert, debit, reverse. Reply with their words only, no translation. If nobody speaks, reply [none].` },
+      { type: 'input_audio', input_audio: { data: buf.toString('base64'), format: 'wav' } }] }] }, 15000);
+    const text = String(m.content || '').trim().replace(/^["“]|["”]$/g, '');
+    return text && !/\[none\]/i.test(text) ? [200, { text: text.slice(0, 400) }] : [422, { error: 'I did not hear anything.' }];
+  } catch (e) { console.warn('Listening:', e.message); }
+  if (!env.SPITCH_API_KEY) return env.YARNGPT_API_KEY ? yarnListen(buf, type) : [502, { error: 'I could not hear that. Try again or type it.' }];
   const ext = /mp4|m4a|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : /wav/.test(type) ? 'wav' : 'webm';
   const form = new FormData();
   form.set('content', new Blob([buf], { type: type.split(';')[0] || 'audio/webm' }), `speech.${ext}`);
@@ -58,16 +91,37 @@ async function listen(buf, type, lang) {
   if (!r.ok) { console.warn('Spitch transcription answered', r.status); return [502, { error: 'I could not hear that. Try again or type it.' }]; }
   return [200, { text: String((await r.json()).text || '').trim() }];
 }
+async function yarnListen(buf, type) {
+  const auth = { authorization: `Bearer ${env.YARNGPT_API_KEY}` }, form = new FormData(), sorry = [502, { error: 'I could not hear that. Try again or type it.' }];
+  form.set('file', new Blob([buf], { type: type.split(';')[0] || 'audio/webm' }), `speech.${/wav/.test(type) ? 'wav' : /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm'}`);
+  const r = await fetch(`${YARN}/api/v1/asr`, { method: 'POST', headers: { ...auth, 'idempotency-key': randomUUID() }, body: form, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) { console.warn('YarnGPT listening answered', r.status); return sorry; }
+  const { job_id } = await r.json();
+  for (let i = 0; i < 20; i++) {
+    await new Promise((k) => setTimeout(k, 700));
+    const j = await fetch(`${YARN}/api/v1/asr/${encodeURIComponent(job_id)}`, { headers: auth, signal: AbortSignal.timeout(8000) }).then((q) => q.json()).catch(() => ({}));
+    if (j.status === 'failed') return sorry;
+    if (j.status === 'completed') { const t = j.transcript?.text ?? j.transcript ?? j.text; return typeof t === 'string' && t.trim() ? [200, { text: t.trim().slice(0, 400) }] : [422, { error: 'I did not hear anything.' }]; }
+  }
+  return sorry;
+}
+const spoken = new Map(); // the same sentence is paid for once
+async function yarnSpeak(text) {
+  if (spoken.has(text)) return spoken.get(text);
+  const r = await fetch(`${YARN}/api/v1/streaming/conversation`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.YARNGPT_API_KEY}` }, body: JSON.stringify({ text, output_format: 'mp3', ...(env.YARNGPT_VOICE && { voice: env.YARNGPT_VOICE }) }), signal: AbortSignal.timeout(25000) });
+  if (!r.ok) throw new Error(`YarnGPT answered ${r.status}`);
+  const a = Buffer.from(await r.arrayBuffer()); if (spoken.size > 150) spoken.delete(spoken.keys().next().value); spoken.set(text, a); return a;
+}
 async function speak(res, { text, lang }) {
+  const send = (a) => { res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': a.length, 'cache-control': 'no-store' }); res.end(a); };
+  if (env.YARNGPT_API_KEY && typeof text === 'string' && text.trim() && text.length <= 500) try { return send(await yarnSpeak(text.trim().replace(/₦\s?([\d,]+)/g, '$1 naira'))); } catch (e) { console.warn(e.message); if (!env.SPITCH_API_KEY) return [502, { error: 'No voice right now.' }]; }
   if (!VOICE) return [503, { error: 'Voice is not set up.' }];
   if (typeof text !== 'string' || !text.trim() || text.length > 500 || !LANGS[lang]) return [400, { error: 'Bad request.' }];
   const call = (language) => fetch(`${SPITCH}/v1/speech`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.SPITCH_API_KEY}` }, body: JSON.stringify({ text, voice: env.SPITCH_VOICE || 'ngozi', format: 'mp3', ...(language && { language }) }), signal: AbortSignal.timeout(30000) });
   let r = await call(lang);
   if (r.status === 400 || r.status === 422) r = await call(null);
   if (!r.ok) { console.warn('Spitch speech answered', r.status); return [502, { error: 'No voice right now.' }]; }
-  const audio = Buffer.from(await r.arrayBuffer());
-  res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': audio.length, 'cache-control': 'no-store' });
-  res.end(audio);
+  send(Buffer.from(await r.arrayBuffer()));
 }
 
 // ---------- The print shop case from the brief ----------
@@ -96,13 +150,26 @@ async function chatOnly({ domain, log }) {
   } catch (e) { console.warn('chat-only failed:', e.message); return [502, { error: 'The AI did not answer.' }]; }
 }
 
+// Are the keys really working? Open /api/check in a browser. Checked at most once a minute.
+let checked = { at: 0 };
+async function checkKeys() {
+  if (Date.now() - checked.at < 60000) return [200, checked.result];
+  checked = { at: Date.now(), result: { note: 'Still checking. Refresh in a few seconds.' } };
+  const tryIt = async (fn) => { try { return await fn(); } catch (e) { return `NOT working: ${/answered \d+/.test(e.message) ? e.message : 'no answer'}`; } }, out = {};
+  for (const b of BRAINS) out[`AI, ${b.name}`] = await tryIt(async () => `working. It said: ${String((await askOne(b, { messages: [{ role: 'user', content: 'Greet Tola in Nigerian Pidgin in five words.' }] }, 20000)).content).slice(0, 120)}`);
+  if (!AI) out.AI = 'no key yet. Add GEMINI_API_KEY.';
+  out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => `working, YarnGPT, ${(await yarnSpeak('How far, Tola?')).length} bytes of sound`) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
+  out.Listening = EARS || 'the browser’s own listening'; out.Paystack = PAYSTACK ? 'test key is set' : 'no key yet. Add PAYSTACK_SECRET_KEY.';
+  checked.result = out; return [200, out];
+}
+
 // ---------- HTTP ----------
 const hits = new Map(); // keeps a public demo from running up the bill
 function limited(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim(), now = Date.now();
   if (hits.size > 5000) hits.clear();
   const h = (hits.get(ip) || []).filter((x) => now - x < 60000); h.push(now); hits.set(ip, h);
-  return h.length > 60;
+  return h.length > 120;
 }
 async function read(req, max) {
   const parts = []; let n = 0;
@@ -112,14 +179,22 @@ async function read(req, max) {
 export const server = http.createServer(async (req, res) => {
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   let path, url;
+  // Open to other front ends. There are no cookies or accounts here to protect.
+  res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', 'content-type'); res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204, { 'access-control-max-age': '86400' }); return res.end(); }
   try { url = new URL(req.url, 'http://x'); path = decodeURIComponent(url.pathname); } catch { return json(400, { error: 'Bad address' }); }
-  if (path === '/api/health') return json(200, { ok: true, ai: AI, voice: VOICE, paystack: PAYSTACK });
+  if (path === '/api/health') return json(200, { ok: true, ai: AI, voice: VOICE, ears: EARS, paystack: PAYSTACK, version: 4 });
   if (path.startsWith('/api/')) {
+    if (path === '/api/check') return limited(req) ? json(429, { error: 'Wait a minute.' }) : json(...(await checkKeys()));
+    if (path.startsWith('/api/transfers')) {
+      if (req.method === 'POST' && limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
+      try { const b = req.method === 'POST' ? JSON.parse(await read(req, 20000)) : {}; return json(...(await live(req.method, path, b || {}, url.searchParams, AI ? chatJSON : null))); } catch (e) { console.error(path, e.message); return json(400, { error: 'Bad request.' }); }
+    }
     if (req.method !== 'POST') return json(405, { error: 'Use POST' });
     if (limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
     try {
       if (path === '/api/listen') return json(...(await listen(await read(req, 4e6), String(req.headers['content-type'] || ''), url.searchParams.get('lang'))));
-      const fn = { '/api/agent': agent, '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
+      const fn = { '/api/agent': agent, '/api/talk': talkTo, '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
         '/api/pay': async () => needTest() || [200, await start(`${home(req).replace(/\/$/, '')}/`)],
         '/api/refund': async ({ reference }) => needTest() || (ours(reference) ? [200, { status: (await refund(reference)).status }] : [400, { error: 'Unknown payment.' }]) }[path];
       if (!fn) return json(404, { error: 'Not found' });

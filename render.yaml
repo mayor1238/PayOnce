@@ -7,6 +7,9 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: YARNGPT_API_KEY, sync: false }
+      - { key: MISTRAL_API_KEY, sync: false }
       - { key: LLM_API_KEY, sync: false }
       - { key: LLM_MODEL, sync: false }
       - { key: LLM_BASE_URL, sync: false }

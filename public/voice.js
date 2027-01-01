@@ -1,12 +1,14 @@
 // Talking to the server, speaking and listening.
-export const api = (path) => new URL(`api/${path}`, import.meta.url);
+// The copy on GitHub Pages has no server of its own, so it uses the live one.
+const HOME = location.hostname.endsWith('github.io') ? 'https://payonce-kb4c.onrender.com/' : import.meta.url;
+export const api = (path) => new URL(`api/${path}`, HOME);
 export const post = (path, body) => fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-let spitch = false;
+let voiced = false, ears = false;
 export const has = { paystack: false };
-export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { spitch = h.voice === true; has.paystack = h.paystack === true; }).catch(() => {});
+export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { voiced = !!h.voice; ears = !!h.ears; has.paystack = h.paystack === true && HOME === import.meta.url; }).catch(() => {});
 
-export async function askServer(body, fallback) {
-  try { const r = await post('agent', body); if (!r.ok) throw 0; return await r.json(); } catch { return fallback(body); }
+export async function talkTo(body) {
+  try { const r = await post('talk', body); return r.ok ? await r.json() : null; } catch { return null; }
 }
 const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext; let ctx;
 const sound = () => { try { ctx ||= new Ctx(); ctx.resume(); return ctx; } catch { return null; } };
@@ -21,7 +23,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function say(text, lang) {
   hush(); const mine = turn, longest = 4000 + text.length * 130;
   const play = (start) => new Promise((ok) => { done = ok; setTimeout(() => ok('ended'), longest); start(ok); });
-  if (spitch) try {
+  if (voiced) try {
     const key = `${lang}|${text}`;
     if (!made.has(key)) { const r = await post('speak', { text, lang }); if (!r.ok) throw 0; made.set(key, URL.createObjectURL(await r.blob())); }
     if (mine !== turn) return 'cut';
@@ -57,7 +59,7 @@ export function unlisten() { const s = stopRec; stopRec = null; s?.(); }
 export function listen(lang) {
   unlisten();
   const Native = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-  if (!spitch) return Native ? native(Native) : Promise.resolve({ fail: 'blocked' });
+  if (!ears) return Native ? native(Native) : Promise.resolve({ fail: 'blocked' });
   return navigator.mediaDevices && globalThis.MediaRecorder ? record(lang) : Promise.resolve({ fail: 'blocked' });
 }
 const native = (Native) => new Promise((ok) => {
@@ -85,6 +87,12 @@ async function record(lang) {
   await new Promise((ok) => { rec.onstop = ok; rec.start(); });
   clearInterval(watch); src?.disconnect(); end(); if (stopRec === mine) stopRec = null;
   if (cut) return { fail: 'cut' }; if (!spoke) return { fail: 'missed' };
-  const type = rec.mimeType || 'audio/webm';
-  try { const r = await fetch(`${api('listen')}?lang=${lang || ''}`, { method: 'POST', headers: { 'content-type': type }, body: new Blob(bits, { type }) }); const j = await r.json(); return r.ok && j.text ? { text: j.text } : { fail: 'missed' }; } catch { return { fail: 'missed' }; }
+  try { const wav = await toWav(new Blob(bits, { type: rec.mimeType })); const r = await fetch(`${api('listen')}?lang=${lang || ''}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav }); const j = await r.json(); return r.ok && j.text ? { text: j.text } : { fail: 'missed' }; } catch { return { fail: 'missed' }; }
+}
+// Every phone records differently. A small mono WAV is understood everywhere.
+async function toWav(blob) {
+  const a = await sound().decodeAudioData(await blob.arrayBuffer()), rate = 16000, o = new OfflineAudioContext(1, Math.ceil(a.duration * rate), rate), s = o.createBufferSource();
+  s.buffer = a; s.connect(o.destination); s.start(); const d = (await o.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + d.length * 2)), w = (at, t) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, d.length * 2, true);
+  d.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true)); return new Blob([v], { type: 'audio/wav' });
 }

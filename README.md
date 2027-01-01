@@ -19,7 +19,25 @@ The demo is a made-up bank app, Harbour Bank, with PayOnce built in.
 
 "What PayOnce checked and decided" shows every decision and its time.
 
-To run the AI on a Google AI Studio key, set `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_API_KEY` and `LLM_MODEL` (a Gemini Flash model).
+## The voice agent
+
+- **Brain:** Google Gemini (`GEMINI_API_KEY`), with Mistral or any OpenAI-style model as a second brain if the first is busy. It understands English, Pidgin and Yorùbá, and words the reply.
+- **Voice:** YarnGPT (`YARNGPT_API_KEY`), made for Nigerian languages. **Ears:** Gemini, or YarnGPT.
+- **Money rules:** plain code. The AI is given the facts and the decision. Its reply is checked before it is spoken, and replaced if it suggests paying twice, claims money arrived when it hasn't, or states a wrong amount.
+- **Teaching it:** add lines to `examples.js`: what someone says, and what they mean.
+- **Are the keys working?** Open `/api/check` on the server.
+
+## Using another front end
+
+Any website can use the live API. `AI_STUDIO_PROMPT.md` has everything a front end needs.
+
+| Call | What it does |
+| --- | --- |
+| `POST /api/transfers` | Start a transfer. `409` if one to the same account is still open |
+| `GET /api/transfers/:id?lang=en` | Steps, status, and whether PayOnce should ring |
+| `POST /api/transfers/:id/say` | What the person said in, PayOnce's reply out |
+| `POST /api/listen` | A WAV recording in, text out |
+| `POST /api/speak` | Text in, MP3 speech out |
 
 ## Connected to a real payment platform
 

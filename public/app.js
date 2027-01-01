@@ -1,10 +1,11 @@
 // A made-up bank app with PayOnce built in. The bank moves the money and shows each step.
 // When a transfer sticks, PayOnce rings the owner, explains, listens and acts.
-import { AMOUNT, BASE, TRANSFERS, clock, naira, startAt } from './engine/payments.js';
-import { answer } from './engine/agent.js';
-import { CLOSES, Errand } from './engine/errand.js';
+import { AMOUNT, TRANSFERS, clock, naira, startAt } from './engine/payments.js';
+import { wantsByRules } from './engine/agent.js';
+import { CLOSES } from './engine/errand.js';
+import * as T from './engine/talk.js';
 import { AGENT, ERRAND, LANGS, SAY } from './engine/words.js';
-import { askServer, has, hush, listen, post, quiet, ready, ring, say, unlisten } from './voice.js';
+import { has, hush, listen, post, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -19,7 +20,7 @@ const I = {
   call: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.600 2.500 9.500 3l1.300 4.200-2 2a14 14 0 0 0 6 6l2-2 4.200 1.300.5 2.900c0 2-1.600 3.600-3.600 3.400C10.400 20.200 3.800 13.600 3.200 6.100 3 4.100 4.600 2.500 6.600 2.500Z"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-6 6.900V21h-2v-3.100A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0Z"/></svg>',
 };
-const START = 84250.5, ME = 'Tola Adeyemi', STUCK_AFTER = 45;
+const START = 84250.5, ME = 'Tola Adeyemi';
 const BANKS = ['Access Bank', 'First Bank', 'Fidelity Bank', 'GTBank', 'Kuda', 'Moniepoint', 'OPay', 'PalmPay', 'UBA', 'Union Bank', 'Zenith Bank'];
 const PEOPLE = [{ name: 'Iya Bose Stores', short: 'Iya Bose', no: '0123456789', bank: 'GTBank' }, { name: 'Chidi Okafor', short: 'Chidi', no: '3012345678', bank: 'First Bank' }, { name: 'Amina Bello', short: 'Amina', no: '2098765432', bank: 'Zenith Bank' }];
 const OTHERS = ['Ngozi Eze', 'Tunde Adebayo', 'Halima Musa', 'Sade Ojo', 'Kelechi Obi'];
@@ -32,13 +33,7 @@ const face = (p) => `<i class="face" style="background:${tint(p.name)}">${initia
 const S = { pick: 'stuck', lang: 'en', screen: 'login', txs: [], tx: null, call: null, hide: false };
 const A = () => AGENT[S.lang];
 
-// The engine's lines are written for one payment. Put this payment's own details in them.
-const swap = (s) => s.replace(/OPay|GTBank/g, (m) => (m === 'OPay' ? 'GTBank' : 'OPay'));
-const fit = (x, s) => { let r = s.replaceAll('₦15,000', naira(x.amount)); if (x.to.bank === 'OPay') r = swap(r); return r.replaceAll('Iya Bose', x.to.short); };
-const alt = (x) => (x.to.bank === 'OPay' ? 'GTBank' : 'OPay');
-// The server tells times from its own fixed clock.
-const shift = (x, s) => s.replace(/\b(\d\d):(\d\d)(:\d\d)?\b/g, (m, h, mi, sec) => { startAt(x.start); const c = clock(h * 3600 + mi * 60 + (sec ? +sec.slice(1) : 0) - BASE); return sec ? c : c.slice(0, 5); });
-const at = (x, t) => { startAt(x.start); return clock(t); };
+const { alt, at, fit } = T;
 
 // ---------- Money on the account ----------
 const moves = (x) => (x.live ? [] : [
@@ -48,7 +43,7 @@ const moves = (x) => (x.live ? [] : [
 ]);
 const all = () => S.txs.flatMap((x) => moves(x).reverse());
 const balance = () => START + all().reduce((n, m) => n + m.n, 0);
-const isOpen = (x) => !x.live && !['received', 'reversed'].includes(x.job.verdict) && x.job.state !== 'sent';
+const isOpen = (x) => !x.live && T.isOpen(x);
 const show = (name, ...nodes) => { S.screen = name; $('view').className = name; $('view').replaceChildren(...nodes); $('view').scrollTop = 0; };
 const bar = (title, back) => { const b = el(`<header class="bar"><button type="button" aria-label="Back">${I.back}</button><h2></h2></header>`); txt(b.lastChild, title); on(b.firstChild, back); return b; };
 
@@ -132,69 +127,52 @@ function review(p, n, why) {
   sheet(s);
 }
 function begin(p, n, why) {
-  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `HB${Date.now().toString().slice(-10)}`, called: false, said: '' };
-  startAt(x.start); x.job = new Errand(TRANSFERS[x.scenario]); x.job.step(0); S.txs.unshift(x); status(x);
+  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `HB${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
+  T.begin(x); S.txs.unshift(x); status(x);
 }
 
 // ---------- The journey of the money, as the bank can see it ----------
 function steps(x) {
   if (x.live) {
-    const v = x.verdict, text = x.trace?.[0]?.text || 'Asking Paystack…', back = x.trace?.[1]?.text || '';
-    const s = [['done', 'Payment opened', 'Paystack test mode'], [v === 'received' || v === 'reversed' || (v === 'failed' && /success/.test(text)) ? 'done' : v === 'declined' ? 'bad' : v ? 'stuck' : 'now', 'Paystack', text]];
-    s.push(v === 'reversed' ? ['done', 'Money back', back] : v === 'failed' ? ['stuck', 'Money on its way back', back] : [v === 'received' ? 'done' : '', 'Shop paid', v === 'received' ? back : '']);
+    const v = x.verdict, text = x.trace?.[0]?.text || '';
+    const s = [['done', 'Payment opened', ''], [v === 'received' || v === 'reversed' || (v === 'failed' && /success/.test(text)) ? 'done' : v === 'declined' ? 'bad' : v ? 'stuck' : 'now', 'Checked with Paystack', '']];
+    s.push(v === 'reversed' ? ['done', 'Money back to you', ''] : v === 'failed' ? ['now', 'Coming back to you', ''] : [v === 'received' ? 'done' : '', 'Received by shop', '']);
     return s;
   }
-  const { t, job, to: p } = x, v = job.verdict, slow = t >= STUCK_AFTER, tr = TRANSFERS[x.scenario], bank = p.bank;
-  const s = [['done', 'Left your account', 'Harbour Bank sent it', at(x, 0)]], nibss = 'NIBSS, which links the banks';
-  if (v === 'received') s.push(['done', nibss, 'Passed on'], ['done', `${bank} accepted it`, ''], ['done', `${p.short} has the money`, '', at(x, tr.credited)]);
-  else if (v === 'failed' || v === 'reversed') s.push(['done', nibss, 'Passed on'], ['bad', `${bank} did not accept it`, '', at(x, tr.rejected)], v === 'reversed' ? ['done', 'Back in your account', '', at(x, tr.reversed)] : ['now', 'Coming back to you', 'Refund started']);
-  else s.push([slow ? 'stuck' : 'now', nibss, slow ? (v === 'unknown' ? 'No answer yet' : 'Delayed here') : 'Passing it on'], ['', bank, ''], ['', `${p.short}’s account`, '']);
-  if (job.runs.length > 1) s.push([job.state === 'sent' ? 'done' : 'now', `Sent to ${alt(x)} instead`, 'One payment in total', at(x, job.sentAt)]);
-  return s;
+  return T.steps(x);
 }
 function headline(x) {
-  const v = x.live ? x.verdict : x.job.verdict;
-  if (!x.live && x.job.runs.length > 1) return x.job.state === 'sent' ? ['good', 'Delivered, paid once'] : ['busy', `Sending to ${alt(x)}`];
-  return { received: ['good', 'Transfer delivered'], failed: ['slow', 'Not accepted. Refund coming'], reversed: ['good', 'Your money is back'], declined: ['slow', 'Payment refused'], unfinished: ['slow', 'Payment not finished'] }[v] || ((x.live ? v : x.t >= STUCK_AFTER) ? ['slow', 'Transfer delayed'] : ['busy', 'Transfer on its way']);
+  if (!x.live) return T.headline(x);
+  return { received: ['good', 'Successful'], failed: ['slow', 'Refunding'], reversed: ['good', 'Refunded'], declined: ['slow', 'Payment refused'], unfinished: ['slow', 'Payment not finished'] }[x.verdict] || (x.verdict ? ['slow', 'Delayed'] : ['busy', 'Processing']);
 }
 function status(x) {
   S.tx = x;
-  const v = el(`<section class="status"><div class="state"><i></i><p></p><strong></strong><span></span></div><ol class="steps"></ol><div class="watch"></div><dl></dl></section>`);
-  txt(v.querySelector('strong'), money(x.amount)); txt(v.querySelector('.state span'), x.live ? 'To PayOnce test shop' : `To ${x.to.name}`);
-  const rows = x.live ? [['Reference', x.ref]] : [['Bank', x.to.bank], ['Account', x.to.no], ...(x.why ? [['For', x.why]] : []), ['Reference', x.ref]];
+  const v = el(`<section class="status"><div class="paper"><i class="face big"></i><span class="to"></span><strong></strong><p class="tone"></p><ol class="steps"></ol><p class="bubble"></p></div><div class="watch"></div><div class="paper left"><h3>Transaction details</h3><dl></dl></div><button class="go wide again" type="button">Transfer again</button></section>`);
+  const f = v.querySelector('.face'); txt(f, initials(x.to.name)); f.style.background = tint(x.to.name); on(v.querySelector('.again'), () => (x.live ? home() : review(x.to, x.amount, x.why)));
+  txt(v.querySelector('strong'), money(x.amount)); txt(v.querySelector('.to'), `Transfer to ${x.to.name}`);
+  const rows = x.live ? [['Transaction no.', x.ref]] : [['Recipient', `${x.to.name}\n${x.to.bank} | ${x.to.no}`], ...(x.why ? [['For', x.why]] : []), ['Transaction no.', x.ref], ['Date', new Date().toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at(x, 0)]];
   for (const [a, b] of rows) { const dd = el('<dd></dd>'); dd.textContent = b; v.querySelector('dl').append(el(`<dt>${a}</dt>`), dd); }
   show('status', bar('Transfer status', home), v); paint();
 }
 function paint() {
   side(); const x = S.tx, v = $('view').querySelector('.status'); if (!x || !v) return;
-  const [kind, title] = headline(x); v.querySelector('.state').className = `state ${kind}`; txt(v.querySelector('.state p'), title);
+  const [kind, title] = headline(x); v.dataset.tone = kind; txt(v.querySelector('.tone'), title); txt(v.querySelector('.bubble'), x.live ? x.trace?.[0]?.text || 'Asking Paystack…' : T.hint(x));
   const html = steps(x), key = JSON.stringify(html);
-  if (x.drawn !== key || !v.querySelector('.steps').children.length) { x.drawn = key; v.querySelector('.steps').replaceChildren(...html.map(([c, a, b, when]) => { const li = el(`<li class="${c}"><span><b></b><small></small></span><time></time></li>`); txt(li.querySelector('b'), a); txt(li.querySelector('small'), b || ''); txt(li.querySelector('time'), when || ''); return li; })); }
+  if (x.drawn !== key || !v.querySelector('.steps').children.length) { x.drawn = key; v.querySelector('.steps').replaceChildren(...html.map(([c, a, when]) => { const li = el(`<li class="${c}"><b></b><time></time></li>`); txt(li.firstChild, a); txt(li.lastChild, when || ''); return li; })); }
   const ok = (x.live ? x.verdict : x.job.verdict) === 'received', w = v.querySelector('.watch'), words = x.called ? now(x) : ok ? `${x.live ? 'They' : x.to.short} can’t see it? PayOnce can check with both banks.` : 'PayOnce is following this transfer. It will call you if anything delays it.';
   if (w.dataset.k !== words) { w.dataset.k = words; w.replaceChildren(el(`<span class="mark">${I.call}</span>`), txt(el('<p></p>'), words)); if (x.called || ok) w.append(on(el('<button type="button">Call PayOnce</button>'), () => dial(x))); }
 }
 
 // ---------- What PayOnce knows, in one breath ----------
-function now(x) {
-  const say1 = SAY[S.lang]; if (x.live) return say1[x.verdict || 'unknown'].buyer;
-  const { job } = x, E = ERRAND[S.lang], f = (s) => fit(x, s);
-  if (job.state === 'wait') return f(job.au.goal === 'switch' ? `${say1[job.verdict].buyer} ${E.wait[1]}` : say1[job.verdict].buyer);
-  if (job.state === 'left' && job.au.goal !== 'switch') return say1.received.buyer;
-  if (job.state === 'tell') return say1.reversed.buyer;
-  return f(`${E[job.state][0]}. ${E[job.state][1]}`);
-}
-function opening(x) {
-  const a = A(); if (x.live) return `${a.landed} ${now(x)}`;
-  const v = x.job.verdict, first = { failed: a.failed, unknown: a.silent, pending: a.hello }[v] || a.landed;
-  return `${fit(x, first)} ${now(x)} ${a.watch}`;
-}
-const keyOf = (x) => (x.live ? x.verdict : `${x.job.state}|${x.job.verdict}|${x.job.au.goal}`);
+const now = (x) => (x.live ? SAY[S.lang][x.verdict || 'unknown'].buyer : T.now(x, S.lang));
+const opening = (x) => (x.live ? `${A().landed} ${now(x)}` : T.opening(x, S.lang));
+const keyOf = (x) => (x.live ? x.verdict : T.keyOf(x));
 
 // It rings once when there is trouble. After that it speaks only when something changes.
 function notice(x) {
   const key = keyOf(x), v = x.live ? x.verdict : x.job.verdict;
   if (!x.called) {
-    const trouble = x.live ? v && v !== 'received' : v === 'failed' || (x.t >= STUCK_AFTER && ['pending', 'unknown'].includes(v));
+    const trouble = x.live ? v && v !== 'received' : v === 'failed' || (x.t >= T.STUCK_AFTER && ['pending', 'unknown'].includes(v));
     if (!trouble || S.call) return;
     x.called = true; x.said = key; return incoming(x);
   }
@@ -240,7 +218,7 @@ function mode(m, words) {
 }
 function chips() {
   const c = S.call, box = $('over').querySelector('.chips'); if (!box) return; const { x } = c;
-  const list = x.live || ['left', 'sent', 'tell'].includes(x.job.state) ? A().chips.slice(0, 1) : x.job.state === 'confirm' ? [ERRAND[S.lang].yes, A().chips[2]] : A().chips;
+  const list = x.live || ['left', 'sent', 'tell'].includes(x.job.state) ? A().chips.slice(0, 1) : x.job.state === 'confirm' ? [ERRAND[S.lang].yes, A().chips[2]] : [...A().chips.slice(0, 2), { en: 'Reverse it', pcm: 'Reverse am', yo: 'Dá owó mi padà' }[S.lang]];
   box.replaceChildren(...list.map((s) => { s = fit(x, s); return txt(on(el('<button type="button"></button>'), () => hear(s)), s); }));
 }
 async function talk(text) {
@@ -263,25 +241,22 @@ async function hear(text) {
   const c = S.call; if (c?.stage !== 'live') return; const { x } = c, mine = ++c.turn;
   hush(); unlisten(); txt($('over').querySelector('.you'), `“${text}”`); mode('thinking');
   if (x.live) { await poll(x); x.said = keyOf(x); return c.turn === mine && talk(now(x)); }
-  if (x.job.state === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|send|oya|b[eẹ])/i.test(text)) { x.job.approved = true; startAt(x.start); x.job.step(x.t); x.said = keyOf(x); paint(); return talk(now(x)); }
-  const r = await askServer({ text: x.to.bank === 'OPay' ? swap(text) : text, scenario: x.scenario, t: x.t, lang: S.lang, amount: x.amount }, answer);
+  if (!x.heard.length) x.heard.push({ who: 'it', text: opening(x) });
+  const r = await talkTo({ text, lang: S.lang, history: x.heard, to: x.to, amount: x.amount, scenario: x.scenario, t: x.t, told: x.told });
   if (S.call !== c || c.turn !== mine) return;
-  if (r.verdict === 'ask') return talk(fit(x, r.say));
-  const { wants, askFirst } = r.who;
-  if (wants === 'unclear') return talk(A().unclear);
-  if (wants === 'question') { x.said = keyOf(x); return talk(x.job.state === 'confirm' || x.job.au.goal !== 'keep' || x.job.verdict !== r.verdict || !r.extra ? now(x) : `${now(x)} ${fit(x, shift(x, r.extra))}`); }
-  // Same job, same history: a new instruction can never buy a second payment.
-  startAt(x.start); x.job.au = { goal: wants, askFirst }; x.job.approved = false;
-  x.job.note(x.t, `Told: “${text}”. Read ${r.source === 'ai' ? 'by AI' : 'by simple rules'} as ${{ switch: 'send to OPay if the first payment is dead', keep: 'leave it', stop: 'send nothing more' }[wants]}${askFirst ? ', but ask first' : ''}.`);
-  x.job.step(x.t); x.said = keyOf(x); paint(); talk(now(x));
+  // No server: simple rules still do the right thing.
+  const got = r || (x.job.state === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|send|oya|b[eẹ])/i.test(text) ? { wants: 'yes' } : wantsByRules(x.to.bank === 'OPay' ? T.swap(text) : text));
+  T.tell(x, got, text, r?.source === 'rules' || !r ? 'rules' : 'ai'); x.said = keyOf(x); paint();
+  const reply = r?.reply || (got.wants === 'unclear' ? A().unclear : now(x));
+  x.heard.push({ who: 'me', text }, { who: 'it', text: reply }); x.heard = x.heard.slice(-10); talk(reply);
 }
 
 // ---------- Time passing. The demo runs faster than life, and slower during a call ----------
 function advance(by) {
-  for (const x of S.txs) if (!x.live && x.t < CLOSES) { x.t = Math.min(CLOSES, x.t + by); startAt(x.start); x.job.step(x.t); notice(x); }
+  for (const x of S.txs) if (!x.live && x.t < CLOSES) { T.move(x, Math.min(CLOSES, x.t + by)); notice(x); }
   if (S.screen === 'status') paint(); else if (S.screen === 'home' && S.txs.length) { const k = JSON.stringify(all().map((m) => [m.n, isOpen(m.x)])); if (k !== S.homeKey) { S.homeKey = k; home(); } } else side();
 }
-setInterval(() => { if (S.txs.some((x) => !x.live && x.t < CLOSES) && S.call?.stage !== 'ring') advance(S.call ? 4 : S.txs[0].t < STUCK_AFTER ? 5 : 10); }, 1000);
+setInterval(() => { if (S.txs.some((x) => !x.live && x.t < CLOSES) && S.call?.stage !== 'ring') advance(S.call ? 4 : S.txs[0].t < T.STUCK_AFTER ? 5 : 10); }, 1000);
 
 // ---------- Real Paystack test payments ----------
 function paystack() {
