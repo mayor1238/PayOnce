@@ -77,7 +77,7 @@ export const color = (x) => flip(x, changed(x) ? 'red' : 'white');
 export const onPrinter = (x) => ['redOn', 'againOn', 'whiteOn', 'keptWhite', 'tooLate'].includes(state(x));
 export const refunded = (x) => ['stopped', 'missed'].includes(state(x));
 export const isOpen = (x) => !onPrinter(x) && !refunded(x);
-export const shipped = (x) => stages(x).at(-1)[0] === 'done';
+export const shipped = (x) => onPrinter(x) && stages(x).at(-1)[0] === 'done';
 export const keyOf = (x) => `${state(x)}|${x.job.au.goal}`;
 export const trouble = (x) => x.t >= CALL_AT && isOpen(x);
 function begunAt(x) { const id = x.job.w.runs.at(-1).id; return Math.min(...x.job.inbox.filter((m) => m.runId === id && m.status === 'started').map((m) => m.occurredAt)); }
