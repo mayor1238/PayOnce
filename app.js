@@ -67,7 +67,7 @@ function pad(count, done, extra) {
 
 // ---------- Signing in ----------
 function login() {
-  const v = el(`<section class="in"><div class="logo"><b>H</b>Harbour Bank</div><div class="hi"><i class="face big" style="background:#ffe9ae">${initials(ME)}</i><h2>Welcome back, Tola</h2><p>Enter your 6-digit passcode</p></div></section>`);
+  const v = el(`<section class="in"><div class="logo"><b>P</b>PayOnce</div><div class="hi"><i class="face big" style="background:#ffe9ae">${initials(ME)}</i><h2>Welcome back, Tola</h2><p>Enter your 6-digit passcode</p></div></section>`);
   v.append(pad(6, home, I.finger), el('<p class="hint">Demo: tap any 6 numbers. Don’t use your real passcode.</p>')); show('login', v);
 }
 
@@ -127,7 +127,7 @@ function review(p, n, why) {
   sheet(s);
 }
 function begin(p, n, why) {
-  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `HB${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
+  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `PO${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
   T.begin(x); S.txs.unshift(x); status(x);
 }
 
@@ -191,7 +191,7 @@ function toast(x) {
 const langs = () => `<select aria-label="Language">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === S.lang ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
 function incoming(x) {
   const c = S.call = { x, stage: 'ring' };
-  const v = el(`<section class="call ring" aria-label="Incoming call"><div class="top">${langs()}</div><div class="caller"><div class="orb">${I.call}</div><h2>PayOnce</h2><p>Your bank’s assistant is calling</p><p class="about"></p><p>It never asks for your PIN</p></div><div class="pick"><button class="no" type="button"><i>${I.call}</i>Decline</button><button class="yes" type="button"><i>${I.call}</i>Answer</button></div></section>`);
+  const v = el(`<section class="call ring" aria-label="Incoming call"><div class="top">${langs()}</div><div class="caller"><div class="orb">${I.call}</div><h2>PayOnce</h2><p>Your money assistant is calling</p><p class="about"></p><p>It never asks for your PIN</p></div><div class="pick"><button class="no" type="button"><i>${I.call}</i>Decline</button><button class="yes" type="button"><i>${I.call}</i>Answer</button></div></section>`);
   txt(v.querySelector('.about'), x.live ? 'About your Paystack payment' : `About your ${naira(x.amount)} to ${x.to.short}`);
   v.querySelector('select').onchange = (e) => { S.lang = e.target.value; };
   on(v.querySelector('.no'), hang); on(v.querySelector('.yes'), () => connect(c)); $('over').replaceChildren(v); ring();
@@ -281,7 +281,7 @@ async function watchLive(x) {
 function side() {
   const x = S.tx && S.txs.includes(S.tx) ? S.tx : S.txs[0];
   $('skip').hidden = !x || x.live || x.t >= CLOSES; $('logbox').hidden = !x;
-  txt($('about'), `Harbour Bank, its people and its accounts are made up. ${S.pick === 'paystack' || x?.live ? 'These checks are real calls to Paystack in test mode.' : 'Time runs faster than real life.'} No real money moves.`);
+  txt($('about'), `This bank app, its people and its accounts are made up. ${S.pick === 'paystack' || x?.live ? 'These checks are real calls to Paystack in test mode.' : 'Time runs faster than real life.'} No real money moves.`);
   for (const p of $('picks').children) if (p.dataset.k) p.setAttribute('aria-pressed', p.dataset.k === S.pick);
   if (!x) return $('log').replaceChildren();
   if (!x.live) startAt(x.start);
