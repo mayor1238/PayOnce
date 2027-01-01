@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PRINTS, begin, isOpen, move, now, onPrinter, opening, progress, refunded, replay, shipped, stages, state, tell, wantsByRules, trouble } from '../public/engine/printjob.js';
-import { safeToSayPrint } from '../brain.js';
+import { asksFirst, safeToSayPrint } from '../brain.js';
 const make = (c) => begin({ model: 'sensor box', price: 8500, case: c, start: 50000 });
 const play = (c, told = [], t = 320) => { const x = make(c); for (const [at, wants, askFirst] of told) { move(x, at); tell(x, { wants, askFirst }); } move(x, t); return x; };
 
@@ -37,3 +37,8 @@ test('unsafe sentences about a print are never spoken', () => {
   const y = play('queued', [[22, 'switch']]); assert.equal(safeToSayPrint('Red is printing now, and white never printed.', y), true); const z = play('started', [[22, 'switch']]); assert.equal(safeToSayPrint('White has started, so I kept it.', z), true); assert.equal(safeToSayPrint('I have ordered red.', z), false);
 });
 test('an order can begin in red', () => { const x = begin({ model: 'a', price: 1, case: 'queued', start: 0, first: 'red' }); move(x, 22); tell(x, { wants: 'switch' }); move(x, 120); assert.match(now(x, 'en'), /^White is printing now, and red never printed/); assert.match(now(x, 'yo'), /^Funfun/); });
+test('a yes is needed only when the person really asked for it', () => {
+  const s = 'Abeg, I prefer red. But if the white one don already start, leave am o, I no get money for two.'; for (const q of [true, false, '', 'ask me first', 'I no get money for two', 'if the white one don already start']) assert.equal(asksFirst(q, s), false, String(q));
+  assert.equal(asksFirst('ask me first', 'Change to red, but ask me first.'), true); assert.equal(asksFirst('bi mí kọ́kọ́', 'Yí i sí pupa, ṣùgbọ́n bi mí kọ́kọ́'), true);
+});
+test('a cancelled order is never called shipped', () => assert.equal(shipped(play('queued', [[22, 'stop']])), false));
