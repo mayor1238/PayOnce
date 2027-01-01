@@ -63,5 +63,5 @@ export function printShop({ S, el, on, txt, show, bar, money, home, balance, she
   const strip = (x) => { const s = el('<div class="strip"><i></i><span></span></div>'); dress(s, x); return s; };
   const dress = (s, x) => { s.dataset.c = P.color(x); s.dataset.s = P.onPrinter(x) ? 'on' : P.refunded(x) ? 'off' : 'wait'; txt(s.lastChild, P.onPrinter(x) ? `${P.color(x) === 'red' ? 'Red' : 'White'} is on the printer` : P.refunded(x) ? 'Nothing printed. Money back' : x.job.w.runs.length > 1 ? P.flip(x, P.changed(x) ? 'Red sent. Waiting for the printer' : 'White sent again. Waiting') : P.flip(x, 'Did white start? Not confirmed')); };
   const rows = (x) => { startAt(x.start); return [...x.job.log].map((l) => [clock(l.t), P.flip(x, l.text)]); };
-  return { shop, order, paint, strip, dress, rows };
+  return { shop, demo: () => start(quote(measure(pick.mesh), 1).price), order, paint, strip, dress, rows };
 }
