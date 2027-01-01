@@ -6,7 +6,7 @@ export const post = (path, body) => fetch(api(path), { method: 'POST', headers: 
 let voiced = false, ears = false;
 export const has = { paystack: false, ai: false, voice: false };
 export const meter = { on: () => {} }; // how loud the person is, 0 to 1
-export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { voiced = has.voice = !!h.voice; has.ai = !!h.ai; ears = !!h.ears; has.paystack = h.paystack === true && HOME === import.meta.url; }).catch(() => {});
+export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { voiced = h.voice || ''; has.voice = !!h.voice; has.ai = !!h.ai; ears = !!h.ears; has.paystack = h.paystack === true && HOME === import.meta.url; }).catch(() => {});
 
 export async function talkTo(body) {
   try { const r = await post('talk', body); return r.ok ? await r.json() : null; } catch { return null; }
@@ -20,25 +20,35 @@ export function hush() { turn++; player.pause(); globalThis.speechSynthesis?.can
 // Phones only allow sound that starts from a tap, so wake everything on the first one.
 addEventListener('pointerdown', () => { sound(); player.muted = true; player.play().catch(() => {}).finally(() => { player.muted = false; }); }, { once: true });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Gets a sentence ready early, so it can start the moment it is needed.
+const fast = () => voiced === 'yarngpt';
+export function prepare(text, lang) {
+  const key = `${lang}|${text}`; if (!voiced || made.has(key)) return made.get(key);
+  const p = (async () => {
+    const r = await post(fast() ? 'voice' : 'speak', { text, lang }); if (!r.ok) throw 0;
+    return fast() ? api(`sound/${(await r.json()).sound}`).href : URL.createObjectURL(await r.blob());
+  })(); made.set(key, p); p.catch(() => made.delete(key)); return p;
+}
+export const gotSound = (text, lang, id) => id && made.set(`${lang}|${text}`, Promise.resolve(api(`sound/${id}`).href));
 // Settles when the sentence is over: 'ended', 'cut' (something else took over) or 'silent' (no voice; shown long enough to read).
-export async function say(text, lang) {
-  hush(); const mine = turn, longest = 4000 + text.length * 130;
-  const play = (start) => new Promise((ok) => { done = ok; setTimeout(() => ok('ended'), longest); start(ok); });
+// begun() runs at the first sound, so the words on screen keep time with the voice.
+export async function say(text, lang, begun = () => {}) {
+  hush(); const mine = turn, phone = globalThis.speechSynthesis && lang !== 'yo', over = () => mine !== turn;
+  const play = (start) => new Promise((ok) => { done = ok; setTimeout(() => ok('ended'), 6000 + text.length * 140); start(ok); });
   if (voiced) try {
-    const key = `${lang}|${text}`;
-    if (!made.has(key)) { const r = await post('speak', { text, lang }); if (!r.ok) throw 0; made.set(key, URL.createObjectURL(await r.blob())); }
-    if (mine !== turn) return 'cut';
-    player.src = made.get(key); await player.play(); if (mine !== turn) return 'cut';
-    return await play((ok) => { player.onended = () => ok('ended'); });
-  } catch { if (mine !== turn) return 'cut'; }
+    const late = pause(phone ? 5000 : 15000).then(() => { throw 0; }), src = await Promise.race([prepare(text, lang), late]); if (over()) return 'cut';
+    const end = play((ok) => { player.onended = () => ok('ended'); player.onerror = () => ok('ended'); });
+    player.src = src; await Promise.race([player.play(), late]); if (over()) return 'cut';
+    begun(); return await end;
+  } catch { if (over()) return 'cut'; player.pause(); made.delete(`${lang}|${text}`); }
   // The phone's own voice reads English and roughly manages Pidgin. It would mangle Yoruba.
-  if (globalThis.speechSynthesis && lang !== 'yo') {
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = .95;
-    const r = await play((ok) => { u.onend = () => ok('ended'); u.onerror = () => ok('silent'); speechSynthesis.speak(u); });
-    if (r !== 'silent' || mine !== turn) return mine === turn ? r : 'cut';
+  if (phone) {
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = 1;
+    const r = await play((ok) => { u.onstart = begun; u.onend = () => ok('ended'); u.onerror = () => ok('silent'); speechSynthesis.speak(u); });
+    if (r !== 'silent' || over()) return over() ? 'cut' : r;
   }
-  await pause(Math.min(8000, 1200 + text.length * 45));
-  return mine === turn ? 'silent' : 'cut';
+  begun(); await pause(Math.min(8000, 1200 + text.length * 45));
+  return over() ? 'cut' : 'silent';
 }
 
 // ---------- Ringing ----------
@@ -88,7 +98,7 @@ async function record(lang) {
     const at = Date.now(); let v = 1;
     if (a) { a.getFloatTimeDomainData(buf); v = Math.sqrt(buf.reduce((n, x) => n + x * x, 0) / buf.length); }
     floor = Math.min(floor, Math.max(v, .002)); meter.on(a ? Math.min(1, v * 9) : .3); if (v > Math.max(.012, floor * 3)) { spoke = true; last = at; }
-    if ((spoke && at - last > 1300) || (!spoke && at - began > 7000) || at - began > 20000) rec.state === 'recording' && rec.stop();
+    if ((spoke && at - last > 850) || (!spoke && at - began > 7000) || at - began > 20000) rec.state === 'recording' && rec.stop();
   }, 100);
   await new Promise((ok) => { rec.onstop = ok; rec.start(); });
   clearInterval(watch); meter.on(0); src?.disconnect(); end(); if (stopRec === mine) stopRec = null;
