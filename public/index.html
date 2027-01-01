@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayOnce</title>
+<meta name="description" content="A voice agent that finds out where a hanging transfer is before anyone pays twice.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>PayOnce</h1>
+    <p>You’ve been debited. The seller sees nothing. <br>Ask before you send it again.</p>
+  </div>
+</header>
+
+<main>
+  <section class="ask wrap" aria-label="Ask PayOnce">
+    <div class="talk">
+      <button id="mic" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm7-4a7 7 0 0 1-6 6.9V21h-2v-3.1A7 7 0 0 1 5 11h2a5 5 0 0 0 10 0Z"/></svg><span id="micText">Tap to talk</span></button>
+      <form id="form">
+        <label for="text">What happened?</label>
+        <textarea id="text" rows="3" maxlength="500">I don send 15k, dem debit me, but the woman never see am. Make I send am again?</textarea>
+        <div class="row">
+          <button class="go">Ask</button>
+          <label class="lang">Answer in <select id="lang"><option value="">my language</option></select></label>
+        </div>
+      </form>
+      <p id="status" role="status"></p>
+      <div id="tries" class="tries"></div>
+    </div>
+    <div id="verdict" class="verdict idle" aria-live="polite"><h2>Ask, and the answer shows here</h2></div>
+  </section>
+
+  <section class="scene" aria-label="The payment">
+    <div class="wrap">
+      <div class="phones">
+        <div class="phone"><h3>Buyer’s phone</h3><ul id="buyer"></ul></div>
+        <div class="road"><div id="road"></div><p id="ordinary"></p></div>
+        <div class="phone"><h3>Seller’s phone</h3><ul id="seller"></ul></div>
+      </div>
+      <div class="time">
+        <output id="clock" for="t"></output>
+        <input id="t" type="range" min="0" max="600" step="5" value="60" aria-label="Time since the transfer">
+        <button id="jump" type="button">+1 minute</button>
+      </div>
+      <fieldset><legend>What is really happening <small>(hidden from PayOnce)</small></legend><div id="picks" class="picks"></div></fieldset>
+    </div>
+  </section>
+
+  <section class="wrap how">
+    <h2>It can’t talk you into paying twice</h2>
+    <p>AI listens, works out what you mean and decides where to look. Fixed rules make the money decision. “Safe to pay again” needs proof that the first payment cannot land <em>and</em> that your refund is back.</p>
+    <p><a href="brief/index.html">See the same engine solve the print shop case from the HackOrbit brief</a></p>
+  </section>
+</main>
+<footer class="wrap">A simulation. PayOnce is not connected to any bank or to NIBSS, and no real money moves.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

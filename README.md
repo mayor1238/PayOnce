@@ -1,1 +1,63 @@
 # PayOnce
+
+**You've been debited. The seller sees nothing. Do you send it again?**
+
+PayOnce is a voice agent that finds out where a hanging transfer is before anyone pays twice. Ask it in English, Pidgin or Yoruba. It checks the buyer's bank, the payment switch and the seller's bank, then tells the buyer or the seller what is safe to do.
+
+Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Problem 01: *Did the press start?*
+
+## The problem
+
+The brief asks: you acted once, got no reply, and cannot afford to do it twice. What now? In the brief it is a print order. In Nigeria it happens at shop counters: a debit alert arrives, the seller gets nothing, and a queue builds up. Pay again and you may pay twice. Walk away and you may have paid for nothing.
+
+## How it works
+
+1. **Listen.** Speech becomes text (Spitch), or the person types.
+2. **Understand.** An AI model works out who is asking, the amount and the language, and chooses what to check.
+3. **Check.** It has three tools: the buyer's bank, NIBSS (Nigeria's interbank switch) and the seller's bank.
+4. **Decide.** Fixed code decides, never the AI. Evidence is judged by when things happened, not when the news arrived. A debit alert is not proof of payment. An empty or old list is not proof of failure.
+5. **Answer.** The decision is spoken first, in the person's language.
+
+| Answer | Needs |
+| --- | --- |
+| It landed | A final credit |
+| Wait, don't pay again | Still processing |
+| It failed, wait for your refund | A final rejection, refund not back |
+| Safe to pay again | It cannot land **and** the refund is back |
+| Not known, don't pay again | Nobody answers, or final answers disagree |
+
+If the AI skips a check, the rules make it. If the AI says "send it again" when the rules have not, its words are dropped.
+
+## The print shop case
+
+`/brief/` runs the three cases from the brief, plus total silence, on the same evidence rules (`public/engine/ledger.js`). `npm run bench` runs 297 simulated scenarios:
+
+| Agent | Acted twice | Ended with nothing | Interrupted early |
+| --- | --- | --- | --- |
+| **PayOnce** | **0** | 24 | 72 |
+| Trusts the last message | 65 | 28 | 24 |
+| Trusts "no record" | 196 | 0 | 0 |
+| Never risks it | 0 | 35 | 0 |
+
+It avoids double orders by accepting some missed ones and by raising the alarm when replies are slow. The compared agents are short scripts that each make one common mistake, not AI models. The fallback message rules were written with these same wordings, so this does not measure language understanding.
+
+## Run it
+
+Needs Node 20 or newer. Nothing to install.
+
+```
+npm start      # http://localhost:3000
+npm test
+npm run bench
+```
+
+Copy the names in `.env.example` into your host's settings to turn on AI and voice. Without keys it still works with typed messages and built-in rules. `render.yaml` deploys it on Render.
+
+## Limits
+
+- Banks and NIBSS are simulated. A real version needs a bank or payment partner.
+- The Pidgin and Yoruba answers need checking by fluent speakers.
+
+## Credits
+
+Built with AI coding assistance. Speech: Spitch. Typeface: Archivo (SIL Open Font License).

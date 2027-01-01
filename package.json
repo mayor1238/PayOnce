@@ -1,0 +1,9 @@
+{
+  "name": "payonce",
+  "version": "0.1.0",
+  "description": "A voice agent that finds out where a hanging transfer is before anyone pays twice.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "test": "node --test", "bench": "node scripts/bench.js" }
+}

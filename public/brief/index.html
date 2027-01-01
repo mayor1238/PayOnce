@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayOnce: the print shop case</title>
+<meta name="description" content="An agent that finds out what its last action did before it acts again.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>PayOnce</h1>
+  <p>The case from the HackOrbit brief, on the same engine. <br><a href="../index.html">Back to payments</a></p>
+  <nav id="tabs" hidden></nav>
+</header>
+
+<main>
+  <section class="setup" aria-label="Set the scene">
+    <p id="story"></p>
+    <fieldset><legend>What really happened <small>(the agents can't see this)</small></legend><div id="cases" class="picks"></div></fieldset>
+    <form id="msg">
+      <label for="text" id="msgLabel"></label>
+      <textarea id="text" rows="3" maxlength="600"></textarea>
+      <div class="row"><button>Use this message</button><span id="reading" role="status"></span></div>
+      <div id="tries" class="tries"></div>
+    </form>
+  </section>
+
+  <section class="stage" aria-label="Replay">
+    <div class="transport">
+      <output id="clock"></output>
+      <button id="play" class="primary">Play</button>
+      <input id="scrub" type="range" min="0" max="150" value="0" aria-label="Move through time">
+    </div>
+    <div id="rails"></div>
+    <div class="lanes">
+      <article class="lane other"><div class="who"><label for="rival">Compared with</label><select id="rival"></select><p id="rivalBlurb"></p></div><div class="out" id="outB"></div><ol id="feedB" class="feed"></ol></article>
+      <article class="lane ours"><div class="who"><h2>PayOnce</h2><p>Checks what already happened before it acts.</p></div><div class="out" id="outA"></div><dl id="panel"></dl><ol id="feedA" class="feed"></ol></article>
+    </div>
+  </section>
+
+  <section class="break" aria-labelledby="bh">
+    <h2 id="bh">Try to make it act twice</h2>
+    <p>Change how the replies behave. Both agents start again with the same facts.</p>
+    <div id="knobs" class="knobs"></div>
+  </section>
+
+  <section class="proof" aria-labelledby="ph">
+    <h2 id="ph">Every agent, every version</h2>
+    <p>Different realities, reply delays and wordings, run in your browser. The compared agents are short scripts that each make one common mistake. They are not AI models.</p>
+    <button id="bench">Run all scenarios</button>
+    <div id="table" aria-live="polite"></div>
+  </section>
+</main>
+<footer>A simulation. No real orders or payments.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
