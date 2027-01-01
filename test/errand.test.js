@@ -43,3 +43,16 @@ test('reads the change of mind without AI', () => {
     ['What is the time?', 'unclear', false],
   ]) { const r = interpretByRules(s, PAY); assert.deepEqual([r.goal, r.askFirst], [goal, ask], s); }
 });
+import { wantsByRules } from '../public/engine/agent.js';
+import { AGENT } from '../public/engine/words.js';
+test('tells a question from an instruction', () => {
+  for (const [s, w] of [['Should I send it again?', 'question'], ['Make I send am again?', 'question'], ['Where is my money', 'question'], ['She never see am o, dem debit me', 'question'], ['Can you send it to her OPay instead?', 'switch'], ['Stop everything', 'stop'], ['Just leave it', 'keep'], ['banana', 'unclear']]) assert.equal(wantsByRules(s).wants, w, s);
+  for (const a of Object.values(AGENT)) assert.deepEqual(a.chips.map((c) => wantsByRules(c).wants), ['question', 'switch', 'stop']);
+});
+test('instructions given one after another still allow only one payment', () => {
+  for (const k of Object.keys(TRANSFERS)) for (let a = 0; a < CLOSES; a += 50) for (let b = a; b < CLOSES; b += 50) {
+    const job = new Errand(TRANSFERS[k]);
+    for (let t = 0; t <= CLOSES; t += 10) { if (t === a) job.au = { goal: 'switch', askFirst: false }; if (t === b) job.au = { goal: a % 100 ? 'stop' : 'switch', askFirst: false }; job.step(t); }
+    assert.ok((TRANSFERS[k].credited !== undefined ? 1 : 0) + job.runs.length - 1 <= 1);
+  }
+});

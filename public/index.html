@@ -4,26 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PayOnce</title>
-<meta name="description" content="You've been debited and the seller sees nothing. Ask PayOnce before you send it again.">
-<meta name="theme-color" content="#ffc20e">
+<meta name="description" content="A voice agent inside your bank app. When a transfer gets stuck, it steps in before you pay twice.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="app" class="app" data-screen="lang">
-  <div class="bar"><button id="back" type="button"></button><strong>PayOnce</strong><button id="again" type="button"></button></div>
-  <main id="view" aria-live="polite"></main>
-  <div id="foot" class="foot"></div>
+<div class="page">
+  <section class="intro">
+    <h1>PayOnce</h1>
+    <p>A voice agent inside your bank app. When a transfer gets stuck, it steps in before you pay twice.</p>
+  </section>
+  <div id="phone" class="phone" aria-label="Demo bank app"></div>
+  <aside class="side">
+    <h2>What should happen to the money?</h2>
+    <p>Choose, then send ₦15,000 in the app. PayOnce isn’t told which one you picked.</p>
+    <div id="picks" class="picks"></div>
+    <button id="skip" type="button" hidden>Skip ahead 1 minute</button>
+    <div id="logbox" hidden><h2>What PayOnce checked and decided</h2><ol id="log"></ol></div>
+    <p class="fine" id="about">Harbour Bank is made up. This is a simulation, and no real money moves.</p>
+    <p class="fine"><a href="brief/index.html">HackOrbit Problem 1: the same engine solving the print shop case</a></p>
+  </aside>
 </div>
-<p class="case"><a href="brief/index.html">HackOrbit Problem 1: see it solve the print shop case</a></p>
-<details class="judge">
-  <summary>Demo controls</summary>
-  <p>Choose what is really happening to the money. The app doesn’t know which you picked.</p>
-  <div id="picks"></div>
-  <div id="live"></div>
-  <p id="about">This is a simulation. It isn’t connected to any bank and no real money moves.</p>
-  <p><a href="lab/index.html">Behind the scenes</a></p>
-</details>
 <script type="module" src="app.js"></script>
 </body>
 </html>

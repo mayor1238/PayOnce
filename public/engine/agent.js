@@ -1,5 +1,7 @@
 // The agent: understand the person, look things up, let fixed rules decide, answer in their language.
 import { AMOUNT, CHECKS, TRANSFERS, decide, mayPayAgain, naira } from './payments.js';
+import { PAY } from './errand.js';
+import { interpretByRules } from './interpret.js';
 import { HEAD, LANGS, SAY, WHICH } from './words.js';
 
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’‘]/g, "'");
@@ -20,8 +22,21 @@ export function understandByRules(text, lang) {
   return { role: seller ? 'seller' : 'buyer', amount: readAmount(text), language: LANGS[lang] ? lang : yo ? 'yo' : pcm ? 'pcm' : 'en' };
 }
 
+const WANTS = ['question', 'switch', 'keep', 'stop', 'unclear'];
+// A question ("should I send it again?") is not an instruction, even if it names an action.
+export function wantsByRules(text) {
+  const s = plain(text), g = interpretByRules(text, PAY);
+  if (/^(opay|fi ranse si opay)/.test(s) || g.goal === 'switch') return { wants: 'switch', askFirst: g.askFirst };
+  if (/\bda gbogbo re duro\b/.test(s)) return { wants: 'stop', askFirst: false };
+  if (/\?|^(should|shall|can|make i|where|when|why|what|is|has|did|se |nibo|wetin|how)\b/.test(s)) return { wants: 'question', askFirst: false };
+  if (g.goal !== 'unclear') return { wants: g.goal, askFirst: g.askFirst };
+  return { wants: /\b(money|owo|paid|sent|send|debit\w*|alert|arriv\w*|land\w*|stuck|hang\w*|see|received?)\b/.test(s) ? 'question' : 'unclear', askFirst: false };
+}
+
 export const TOOLS = [
-  { name: 'understand', description: 'Call this first. Record what the person said.', parameters: { type: 'object', additionalProperties: false, required: ['role', 'amount', 'language'], properties: {
+  { name: 'understand', description: 'Call this first. Record what the person said.', parameters: { type: 'object', additionalProperties: false, required: ['role', 'amount', 'language', 'wants', 'askFirst'], properties: {
+    wants: { type: 'string', enum: WANTS, description: 'question: asking where the money is or what to do. switch: send to her OPay account instead, if the first payment did not land. keep: leave it alone. stop: send nothing more at all. unclear: you cannot tell. "If it has landed, leave it" is a condition, not keep.' },
+    askFirst: { type: 'boolean', description: 'True only if they demand to be asked before anything new is sent.' },
     role: { type: 'string', enum: ['buyer', 'seller'], description: 'Did this person send the money, or are they waiting for it?' },
     amount: { type: ['number', 'null'], description: 'Naira amount they said, or null.' },
     language: { type: 'string', enum: Object.keys(LANGS), description: 'Language they used. pcm is Nigerian Pidgin.' } } } },
@@ -59,7 +74,7 @@ export async function answer({ text, scenario, t, lang }, think, from = simulate
           let out = 'Unknown tool.';
           if (c.function.name === 'understand') {
             const a = safeJSON(c.function.arguments);
-            if (['buyer', 'seller'].includes(a.role) && LANGS[a.language]) who = { role: a.role, language: a.language, amount: Number.isFinite(a.amount) ? a.amount : null };
+            if (['buyer', 'seller'].includes(a.role) && LANGS[a.language]) who = { role: a.role, language: a.language, amount: Number.isFinite(a.amount) ? a.amount : null, wants: WANTS.includes(a.wants) ? a.wants : 'question', askFirst: a.askFirst === true };
             out = who ? 'Noted.' : 'Invalid. Use the listed values.';
           } else if (looks.includes(c.function.name)) out = await look(c.function.name);
           messages.push({ role: 'tool', tool_call_id: c.id, content: out });
@@ -68,7 +83,7 @@ export async function answer({ text, scenario, t, lang }, think, from = simulate
       if (who) source = 'ai';
     } catch (e) { console.warn('AI step failed, using rules:', e.message); extra = ''; }
   }
-  who ||= understandByRules(text, lang);
+  who ||= { ...understandByRules(text, lang), ...wantsByRules(text) };
   if (LANGS[lang]) who.language = lang; // the person's own choice wins
 
   const paid = who.amount && await from.amount();

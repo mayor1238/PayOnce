@@ -9,6 +9,7 @@ export const naira = (n) => `₦${n.toLocaleString('en-NG')}`;
 
 // Hidden truth. `credited`, `rejected` and `reversed` are the moments each thing really happens.
 export const TRANSFERS = {
+  ok: { name: 'It goes through normally', credited: 25, alertAt: 25 },
   late: { name: 'It landed, but the alert is late', credited: 20, alertAt: 420, oldSms: { says: 'Transfer pending', at: 10, arrives: 200 } },
   stuck: { name: 'Stuck in the middle, then lands', credited: 245, alertAt: 250 },
   refund: { name: 'It fails, then the money comes back', rejected: 90, reversed: 360 },

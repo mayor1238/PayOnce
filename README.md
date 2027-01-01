@@ -8,13 +8,18 @@ Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Probl
 
 ## Using it
 
-No typing and no reading needed. Pick a language, tap a picture ("I sent money" or "I'm waiting for money") or just speak, and confirm the payment. The answer fills the screen with one symbol and is read aloud. Tap "Tell me when it changes" and PayOnce keeps checking and speaks up when there is news.
+The demo is a made-up bank app, Harbour Bank, with PayOnce built in.
 
-`/lab/` shows judges what happens behind the scenes. "Demo controls" under the app changes what is really happening to the money.
+1. Beside the phone, choose what should really happen to the money. PayOnce isn't told.
+2. Send ₦15,000. The app shows each step: your account, NIBSS, her bank, Iya Bose.
+3. If the money sticks, PayOnce steps in by itself, speaks first and says what is safe.
+4. Ask it something, tap a suggestion, or change your mind. Try "Send money" again while the first payment is open: PayOnce stops you.
+
+"What PayOnce checked and decided" shows every decision and its time.
 
 ## Connected to a real payment platform
 
-With a Paystack test key, PayOnce checks real Paystack payments made with pretend money. Under "Demo controls", choose "Use a real Paystack test payment", pay on Paystack's page with a [Paystack test card](https://paystack.com/docs/payments/test-payments/), and PayOnce asks Paystack what happened. Refund it and watch the answer change. Live keys are refused.
+With a Paystack test key, PayOnce checks real Paystack payments made with pretend money. Beside the phone, choose "Real Paystack test payment", send the money, pay on Paystack's page with a [Paystack test card](https://paystack.com/docs/payments/test-payments/), and PayOnce asks Paystack what happened. Refund it and watch the answer change. Live keys are refused.
 
 A bank app or shop would make one call:
 
@@ -51,7 +56,7 @@ If the AI skips a check, the rules make it. If the AI says "send it again" when 
 
 ## When the buyer changes their mind
 
-This is the hard part of the brief: a new instruction arrives while nobody knows what the first action did. In the app, tap "I've changed my mind" and choose, or say something like:
+This is the hard part of the brief: a new instruction arrives while nobody knows what the first action did. Tell PayOnce something like:
 
 > "Send it to her OPay instead, if it hasn't gone. If it has landed, leave it. I only have 15k."
 

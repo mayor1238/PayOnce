@@ -13,7 +13,8 @@ const ALT = 'P2', LANDS_AFTER = 10;
 // One errand, from the change of mind until it is settled. step(t) looks, then acts at most once.
 // state: wait | sending | sent | left | stopped | tell | confirm | unclear | closed
 export class Errand {
-  constructor(transfer, authority) { this.tr = transfer; this.au = authority; this.runs = [{ id: ID }]; this.log = []; this.approved = false; }
+  // Watches only, until told otherwise. A new instruction keeps the same run history, so the limit of one payment holds.
+  constructor(transfer, authority = { goal: 'keep', askFirst: false }) { this.tr = transfer; this.au = authority; this.runs = [{ id: ID }]; this.log = []; this.approved = false; }
   note(t, text) { if (this.log.at(-1)?.text !== text) this.log.push({ t, text }); }
   look(t) {
     this.findings = Object.values(CHECKS).map((c) => c(this.tr, t));
@@ -29,7 +30,7 @@ export class Errand {
     if (au.goal === 'unclear') return is('unclear', 'The instruction was not clear, so nothing was sent.');
     if (au.goal === 'stop') return is('stopped', 'Told to stop. No new payment will be sent.');
     if (t >= CLOSES) return is('closed', 'The shop closed with no final answer. No second payment was sent.');
-    if (au.goal === 'keep') return mayPayAgain(verdict) ? is('tell', 'The refund is back. Told the buyer, sent nothing.') : is('wait', 'Told to leave it. Watching the first payment.');
+    if (au.goal === 'keep') return mayPayAgain(verdict) ? is('tell', 'The refund is back. Told the buyer, sent nothing.') : is('wait', 'Watching the first payment. Nothing else will be sent.');
 
     // Switching. The gate wants proof the first payment is dead. The budget of one wants the refund back too.
     const g = gate({ item: 'alternative', now: t, deadline: CLOSES, runs: this.runs, evidence: this.evidence, authority: au, approved: this.approved });
