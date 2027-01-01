@@ -11,8 +11,8 @@ Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Probl
 The demo is a made-up bank app called PayOnce, with the voice agent built in.
 
 1. Beside the phone (or under "Demo" on a phone), choose what really happens to the money. PayOnce isn't told.
-2. Sign in with any 6 numbers, tap "Transfer money", choose who and how much, and enter any 4-number PIN.
-3. Watch each step: your account, NIBSS, the other bank, the person.
+2. Sign in with any 6 numbers, tap "Transfer money", choose who and how much, slide to send, and enter any 4-number PIN.
+3. Watch the coin travel: you, NIBSS, the other bank. Tap a stop to ask it where the money is.
 4. If the money is delayed, PayOnce rings you in the app. Answer, and it tells you where the money is and what is safe. Then just talk, or tap or type.
 5. Change your mind: "Send it to their OPay instead". It sends only after the first money is back, so you pay once.
 6. Try to pay the same person while the first transfer is open. PayOnce stops you.

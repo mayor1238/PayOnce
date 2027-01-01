@@ -9,7 +9,11 @@ const fake = http.createServer((q, s) => { const p = []; q.on('data', (c) => p.p
   s.setHeader('content-type', 'application/json');
   if (q.url === '/api/v1/asr') return s.end('{"job_id":"j1","status":"queued"}');
   if (q.url === '/api/v1/asr/j1') return s.end('{"status":"completed","transcript":"abeg reverse am"}');
-  if (q.url.startsWith('/g/') && geminiDown) { s.statusCode = 429; return s.end('{}'); }
+  if (q.url.startsWith('/g/')) {
+    if (geminiDown) { s.statusCode = 429; return s.end('{}'); }
+    const b = JSON.parse(Buffer.concat(p).toString()), wav = b.contents[0].parts.some((x) => x.inlineData);
+    return s.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking', thought: true }, { text: wav ? 'I want to reverse it' : JSON.stringify(say) }] } }] }));
+  }
   const b = JSON.parse(Buffer.concat(p).toString()), audio = Array.isArray(b.messages[0].content);
   s.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: audio ? 'I want to reverse it' : '```json\n' + JSON.stringify(say) + '\n```' } }] }));
 }); });
@@ -26,7 +30,7 @@ test('another website can use the API', async () => {
 });
 test('a whole talk: Gemini understands, and a second brain steps in', async () => {
   const v = await (await post('/api/transfers', body)).json(); let r = await (await post(`/api/transfers/${v.id}/say`, { text: 'Abeg reverse am', lang: 'pcm' })).json();
-  assert.equal(r.understood, 'reverse'); assert.equal(r.by, 'ai'); assert.equal(r.reply, say.reply); assert.equal(seen.at(-1).h.authorization, 'Bearer g1'); assert.equal(JSON.parse(seen.at(-1).body).model, 'gemini-3.8-flash');
+  assert.equal(r.understood, 'reverse'); assert.equal(r.by, 'ai'); assert.equal(r.reply, say.reply); assert.equal(seen.at(-1).h['x-goog-api-key'], 'g1'); assert.equal(seen.at(-1).h.authorization, undefined); assert.match(seen.at(-1).url, /gemini-3\.8-flash:generateContent$/); assert.equal(JSON.parse(seen.at(-1).body).contents[0].role, 'user');
   geminiDown = true; r = await (await post(`/api/transfers/${v.id}/say`, { text: 'hello', lang: 'pcm' })).json(); assert.equal(r.by, 'ai'); assert.equal(seen.at(-1).h.authorization, 'Bearer b1'); geminiDown = false;
 });
 test('the built-in demo talks through the same brain', async () => {

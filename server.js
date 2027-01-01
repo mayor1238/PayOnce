@@ -17,11 +17,11 @@ import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 const env = Object.fromEntries(Object.entries(process.env).map(([k, v]) => [k, v.trim()])), PORT = env.PORT || 3000;
-const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/openai', YARN = (env.YARNGPT_BASE_URL || 'https://api.yarngpt.ai').replace(/\/$/, '');
+const GOOGLE = 'https://generativelanguage.googleapis.com/v1beta', YARN = (env.YARNGPT_BASE_URL || 'https://api.yarngpt.ai').replace(/\/$/, '');
 // Brains, in the order they are tried. If one is busy or out of credit, the next answers.
 const BRAINS = [
-  env.GEMINI_API_KEY && { name: 'gemini', base: (env.GEMINI_BASE_URL || GEMINI).replace(/\/$/, ''), key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-3.8-flash', hears: true, more: { reasoning_effort: 'low' } },
-  env.LLM_API_KEY && env.LLM_MODEL && { name: env.LLM_MODEL, base: (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''), key: env.LLM_API_KEY, model: env.LLM_MODEL, hears: (env.LLM_BASE_URL || '').startsWith(GEMINI) },
+  env.GEMINI_API_KEY && { name: 'gemini', google: true, base: (env.GEMINI_BASE_URL || GOOGLE).replace(/\/$/, ''), key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || 'gemini-3.8-flash', hears: true },
+  env.LLM_API_KEY && env.LLM_MODEL && { name: env.LLM_MODEL, base: (env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''), key: env.LLM_API_KEY, model: env.LLM_MODEL, hears: false },
   env.MISTRAL_API_KEY && { name: 'mistral', base: 'https://api.mistral.ai/v1', key: env.MISTRAL_API_KEY, model: env.MISTRAL_MODEL || 'mistral-small-latest' },
 ].filter(Boolean);
 const SPITCH = (env.SPITCH_BASE_URL || 'https://api.spitch.app').replace(/\/$/, '');
@@ -29,7 +29,24 @@ const AI = BRAINS.length > 0, VOICE = env.YARNGPT_API_KEY ? 'yarngpt' : env.SPIT
 const EAR = BRAINS.find((b) => b.hears), EARS = EAR ? 'gemini' : env.SPITCH_API_KEY ? 'spitch' : env.YARNGPT_API_KEY ? 'yarngpt' : '';
 
 // ---------- AI ----------
+// Google's own API. Its newer keys (they start with AQ.) are refused on the OpenAI-style address.
+async function askGoogle(b, { messages, response_format }, ms) {
+  const parts = (c) => (Array.isArray(c) ? c.map((p) => (p.input_audio ? { inlineData: { mimeType: 'audio/wav', data: p.input_audio.data } } : { text: p.text })) : [{ text: String(c) }]);
+  const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: parts(m.content) }));
+  if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(Tola picks up the call)' }] });
+  const ask = (model, think) => fetch(`${b.base}/models/${model}:generateContent`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': b.key }, signal: AbortSignal.timeout(ms),
+    body: JSON.stringify({ contents, ...(sys && { systemInstruction: { parts: [{ text: sys }] } }), generationConfig: { ...(response_format && { responseMimeType: 'application/json' }), ...(think && { thinkingConfig: { thinkingLevel: 'low' } }) } }),
+  });
+  let r = await ask(b.model, true);
+  if (r.status === 400) r = await ask(b.model, false); // a model without thinking levels
+  if (r.status === 404) r = await ask('gemini-flash-latest', false); // a retired model name
+  if (!r.ok) throw new Error(`gemini answered ${r.status}`);
+  const text = ((await r.json()).candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
+  if (!text) throw new Error('gemini answered 200 with no words'); return { role: 'assistant', content: text };
+}
 async function askOne(b, body, ms) {
+  if (b.google) return askGoogle(b, body, ms);
   const r = await fetch(`${b.base}/chat/completions`, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${b.key}` },
     body: JSON.stringify({ model: b.model, ...b.more, ...body }), signal: AbortSignal.timeout(ms),
@@ -38,7 +55,7 @@ async function askOne(b, body, ms) {
   return (await r.json()).choices[0].message;
 }
 async function chat(body, ms = 12000) {
-  let why; for (const b of BRAINS) try { return await askOne(b, body, ms); } catch (e) { why = e; console.warn('AI:', e.message); }
+  let why; for (const b of BRAINS.filter((k) => !(k.google && body.tools))) try { return await askOne(b, body, ms); } catch (e) { why = e; console.warn('AI:', e.message); }
   throw why || new Error('no AI key');
 }
 const think = (messages, tools) => chat({ messages, tools: tools.map((f) => ({ type: 'function', function: f })) });
@@ -155,7 +172,7 @@ let checked = { at: 0 };
 async function checkKeys() {
   if (Date.now() - checked.at < 60000) return [200, checked.result];
   checked = { at: Date.now(), result: { note: 'Still checking. Refresh in a few seconds.' } };
-  const tryIt = async (fn) => { try { return await fn(); } catch (e) { return `NOT working: ${/answered \d+/.test(e.message) ? e.message : 'no answer'}`; } }, out = {};
+  const tryIt = async (fn) => { try { return await fn(); } catch (e) { const code = (e.message.match(/answered (\d+)/) || [])[1]; return `NOT working: ${code ? e.message : 'no answer'}. ${{ 400: 'Key or model name not accepted.', 401: 'Key not accepted. Copy it again, or make a new one.', 402: 'No credit left.', 403: 'This key is not allowed to do this.', 429: 'Too many requests or free limit reached. Wait, or use another key.' }[code] || ''}`; } }, out = {};
   for (const b of BRAINS) out[`AI, ${b.name}`] = await tryIt(async () => `working. It said: ${String((await askOne(b, { messages: [{ role: 'user', content: 'Greet Tola in Nigerian Pidgin in five words.' }] }, 20000)).content).slice(0, 120)}`);
   if (!AI) out.AI = 'no key yet. Add GEMINI_API_KEY.';
   out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => `working, YarnGPT, ${(await yarnSpeak('How far, Tola?')).length} bytes of sound`) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
