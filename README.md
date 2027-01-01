@@ -133,4 +133,4 @@ It works without keys, using built-in rules and your device's own voice. To turn
 
 ## Credits
 
-Built by [Mayowa Titilola](https://github.com/mayor1238), with AI coding assistance. Typeface: Archivo, SIL Open Font License.
+Built by [Mayowa Titilola, Emeka Odiwe Oriaku David](https://github.com/mayor1238), with AI coding assistance. Typeface: Archivo, SIL Open Font License.
