@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 // Stand-ins for Google's Gemini and YarnGPT.
-let seen = [], geminiDown = false, say = { wants: 'reverse', askFirst: false, reply: 'No wahala Tola. I don tell your bank make dem return am.' };
+let seen = [], geminiDown = false, busy = '', say = { wants: 'reverse', askFirst: false, reply: 'No wahala Tola. I don tell your bank make dem return am.' };
 const fake = http.createServer((q, s) => { const p = []; q.on('data', (c) => p.push(c)); q.on('end', () => {
   const body = Buffer.concat(p).toString('latin1'); seen.push({ url: q.url, h: q.headers, body });
   if (q.url === '/api/v1/streaming/conversation') { s.setHeader('content-type', 'audio/mpeg'); return s.end('YARN'); }
   s.setHeader('content-type', 'application/json');
+  if (q.url === '/api/v1/voices') return s.end('{"voices":[{"name":"umar"},{"name":"idera","default":true}]}');
+  if (busy && q.url.includes(busy)) { s.statusCode = 503; return s.end('{}'); }
   if (q.url === '/api/v1/asr') return s.end('{"job_id":"j1","status":"queued"}');
   if (q.url === '/api/v1/asr/j1') return s.end('{"status":"completed","transcript":"abeg reverse am"}');
   if (q.url.startsWith('/g/')) {
@@ -33,12 +35,16 @@ test('a whole talk: Gemini understands, and a second brain steps in', async () =
   assert.equal(r.understood, 'reverse'); assert.equal(r.by, 'ai'); assert.equal(r.reply, say.reply); assert.equal(seen.at(-1).h['x-goog-api-key'], 'g1'); assert.equal(seen.at(-1).h.authorization, undefined); assert.match(seen.at(-1).url, /gemini-3\.8-flash:generateContent$/); assert.equal(JSON.parse(seen.at(-1).body).contents[0].role, 'user');
   geminiDown = true; r = await (await post(`/api/transfers/${v.id}/say`, { text: 'hello', lang: 'pcm' })).json(); assert.equal(r.by, 'ai'); assert.equal(seen.at(-1).h.authorization, 'Bearer b1'); geminiDown = false;
 });
+test('when one Gemini model is busy, the next one answers', async () => {
+  busy = 'gemini-3.8-flash'; const v = await (await post('/api/transfers', body)).json(), r = await (await post(`/api/transfers/${v.id}/say`, { text: 'Abeg reverse am', lang: 'pcm' })).json(); busy = '';
+  assert.equal(r.by, 'ai'); assert.match(seen.at(-1).url, /gemini-3\.6-flash/);
+});
 test('the built-in demo talks through the same brain', async () => {
   const r = await (await post('/api/talk', { text: 'reverse it', lang: 'en', to: { name: 'Iya Bose Stores', short: 'Iya Bose', bank: 'GTBank' }, amount: 15000, scenario: 'stuck', t: 60, told: [], history: [] })).json(); assert.equal(r.reply, say.reply);
 });
 test('YarnGPT speaks, and the same sentence is bought once', async () => {
   seen = []; for (let i = 0; i < 2; i++) { const r = await post('/api/speak', { text: 'Your ₦15,000 dey road', lang: 'pcm' }); assert.equal(await r.text(), 'YARN'); }
-  assert.equal(seen.length, 1); assert.equal(JSON.parse(Buffer.from(seen[0].body, 'latin1')).text, 'Your 15,000 naira dey road');
+  seen = seen.filter((x) => !x.url.endsWith('/voices')); assert.equal(seen.length, 1); assert.equal(JSON.parse(seen[0].body).voice, 'idera'); assert.equal(JSON.parse(Buffer.from(seen[0].body, 'latin1')).text, 'Your 15,000 naira dey road');
 });
 test('listening works with a WAV, and falls back for other recordings', async () => {
   const send = (b, t) => fetch(`${base}/api/listen?lang=en`, { method: 'POST', headers: { 'content-type': t }, body: b }).then((r) => r.json());

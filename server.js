@@ -35,13 +35,20 @@ async function askGoogle(b, { messages, response_format }, ms) {
   const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: parts(m.content) }));
   if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(Tola picks up the call)' }] });
   const ask = (model, think) => fetch(`${b.base}/models/${model}:generateContent`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': b.key }, signal: AbortSignal.timeout(ms),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': b.key }, signal: AbortSignal.timeout(ms * .7),
     body: JSON.stringify({ contents, ...(sys && { systemInstruction: { parts: [{ text: sys }] } }), generationConfig: { ...(response_format && { responseMimeType: 'application/json' }), ...(think && { thinkingConfig: { thinkingLevel: 'low' } }) } }),
   });
-  let r = await ask(b.model, true);
-  if (r.status === 400) r = await ask(b.model, false); // a model without thinking levels
-  if (r.status === 404) r = await ask('gemini-flash-latest', false); // a retired model name
-  if (!r.ok) throw new Error(`gemini answered ${r.status}`);
+  // Free models get busy. Start with the last one that worked, and move on until one answers.
+  let r, why; const list = [...new Set([b.good, b.model, 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'].filter(Boolean))], until = Date.now() + ms * 1.6;
+  for (const model of list) {
+    if (Date.now() > until) break;
+    try {
+      r = await ask(model, true); if (r.status === 400) r = await ask(model, false); // a model without thinking levels
+      if (r.ok) { b.good = model; break; }
+      why = `gemini answered ${r.status}`; console.warn(model, r.status); r = null; if (why.endsWith('401') || why.endsWith('403')) break;
+    } catch { why ||= 'gemini took too long'; r = null; }
+  }
+  if (!r) throw new Error(why || 'gemini took too long');
   const text = ((await r.json()).candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
   if (!text) throw new Error('gemini answered 200 with no words'); return { role: 'assistant', content: text };
 }
@@ -123,10 +130,17 @@ async function yarnListen(buf, type) {
   return sorry;
 }
 const spoken = new Map(); // the same sentence is paid for once
+let voiceName = env.YARNGPT_VOICE || '';
+async function pickVoice() { // YarnGPT wants a voice by name, and its list can change
+  if (voiceName) return voiceName;
+  const j = await fetch(`${YARN}/api/v1/voices`, { headers: { authorization: `Bearer ${env.YARNGPT_API_KEY}` }, signal: AbortSignal.timeout(8000) }).then((r) => r.json()).catch(() => null);
+  const list = [j, j?.voices, j?.data, j?.items, j?.data?.voices].find(Array.isArray) || [], name = (v) => (typeof v === 'string' ? v : v?.name || v?.id);
+  return (voiceName = name(list.find((v) => v?.default) || list[0]) || 'idera');
+}
 async function yarnSpeak(text) {
   if (spoken.has(text)) return spoken.get(text);
-  const r = await fetch(`${YARN}/api/v1/streaming/conversation`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.YARNGPT_API_KEY}` }, body: JSON.stringify({ text, output_format: 'mp3', ...(env.YARNGPT_VOICE && { voice: env.YARNGPT_VOICE }) }), signal: AbortSignal.timeout(25000) });
-  if (!r.ok) throw new Error(`YarnGPT answered ${r.status}`);
+  const r = await fetch(`${YARN}/api/v1/streaming/conversation`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.YARNGPT_API_KEY}`, 'idempotency-key': randomUUID() }, body: JSON.stringify({ text, voice: await pickVoice(), output_format: 'mp3' }), signal: AbortSignal.timeout(25000) });
+  if (!r.ok) { const e = (await r.json().catch(() => ({}))).error || {}; throw new Error(`YarnGPT answered ${r.status} ${[e.code, e.message, JSON.stringify(e.details?.errors || e.details || '')].filter(Boolean).join(' ').slice(0, 300)}`); }
   const a = Buffer.from(await r.arrayBuffer()); if (spoken.size > 150) spoken.delete(spoken.keys().next().value); spoken.set(text, a); return a;
 }
 async function speak(res, { text, lang }) {
@@ -172,10 +186,10 @@ let checked = { at: 0 };
 async function checkKeys() {
   if (Date.now() - checked.at < 60000) return [200, checked.result];
   checked = { at: Date.now(), result: { note: 'Still checking. Refresh in a few seconds.' } };
-  const tryIt = async (fn) => { try { return await fn(); } catch (e) { const code = (e.message.match(/answered (\d+)/) || [])[1]; return `NOT working: ${code ? e.message : 'no answer'}. ${{ 400: 'Key or model name not accepted.', 401: 'Key not accepted. Copy it again, or make a new one.', 402: 'No credit left.', 403: 'This key is not allowed to do this.', 429: 'Too many requests or free limit reached. Wait, or use another key.' }[code] || ''}`; } }, out = {};
+  const tryIt = async (fn) => { try { return await fn(); } catch (e) { const code = (e.message.match(/answered (\d+)/) || [])[1]; return `NOT working: ${code ? e.message : 'no answer'}. ${{ 400: 'Key or model name not accepted.', 401: 'Key not accepted. Copy it again, or make a new one.', 402: 'No credit left.', 403: 'This key is not allowed to do this.', 429: 'Too many requests or free limit reached. Wait, or use another key.', 503: 'Too busy right now. Your key is fine. Try again in a minute.' }[code] || ''}`; } }, out = {};
   for (const b of BRAINS) out[`AI, ${b.name}`] = await tryIt(async () => `working. It said: ${String((await askOne(b, { messages: [{ role: 'user', content: 'Greet Tola in Nigerian Pidgin in five words.' }] }, 20000)).content).slice(0, 120)}`);
   if (!AI) out.AI = 'no key yet. Add GEMINI_API_KEY.';
-  out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => `working, YarnGPT, ${(await yarnSpeak('How far, Tola?')).length} bytes of sound`) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
+  out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => `working, YarnGPT, ${(await yarnSpeak('How far, Tola?')).length} bytes of sound, voice ${voiceName}`) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
   out.Listening = EARS || 'the browser’s own listening'; out.Paystack = PAYSTACK ? 'test key is set' : 'no key yet. Add PAYSTACK_SECRET_KEY.';
   checked.result = out; return [200, out];
 }
