@@ -8,7 +8,7 @@ Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Probl
 
 ## Using it
 
-The demo is a made-up bank app, Harbour Bank, with PayOnce built in.
+The demo is a made-up bank app called PayOnce, with the voice agent built in.
 
 1. Beside the phone (or under "Demo" on a phone), choose what really happens to the money. PayOnce isn't told.
 2. Sign in with any 6 numbers, tap "Transfer money", choose who and how much, and enter any 4-number PIN.

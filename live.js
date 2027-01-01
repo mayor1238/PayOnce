@@ -34,7 +34,7 @@ export async function live(method, path, body, query, think) {
     for (const [k, x] of all) if (Date.now() - x.born > HOUR || all.size > 3000) all.delete(k);
     const open = customer && [...all.values()].find((x) => x.customer === customer && x.to.no === no && isOpen(catchUp(x)));
     if (open) return [409, { error: `Wait. Your first transfer to ${open.to.name} has not finished. If you send again now, you could pay twice.`, openTransfer: view(open, lang) }];
-    const x = begin({ id: randomUUID(), ref: `HB${Date.now().toString().slice(-10)}`, customer, born: Date.now(), start: lagos(), date: new Date().toISOString(), to: { name, short: shortName(name), bank, no }, amount, scenario: Object.hasOwn(TRANSFERS, body.scenario) ? body.scenario : 'refund', news: 1, history: [] });
+    const x = begin({ id: randomUUID(), ref: `PO${Date.now().toString().slice(-10)}`, customer, born: Date.now(), start: lagos(), date: new Date().toISOString(), to: { name, short: shortName(name), bank, no }, amount, scenario: Object.hasOwn(TRANSFERS, body.scenario) ? body.scenario : 'refund', news: 1, history: [] });
     x.key = keyOf(x); all.set(x.id, x); return [201, view(x, lang)];
   }
   const x = all.get(id); if (!x) return [404, { error: 'That transfer is no longer here. Make a new one.' }];
