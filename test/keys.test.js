@@ -37,14 +37,18 @@ test('a whole talk: Gemini understands, and a second brain steps in', async () =
 });
 test('when one Gemini model is busy, the next one answers', async () => {
   busy = 'gemini-3.8-flash'; const v = await (await post('/api/transfers', body)).json(), r = await (await post(`/api/transfers/${v.id}/say`, { text: 'Abeg reverse am', lang: 'pcm' })).json(); busy = '';
-  assert.equal(r.by, 'ai'); assert.match(seen.at(-1).url, /gemini-3\.6-flash/);
+  assert.equal(r.by, 'ai'); assert.match(seen.at(-1).url, /gemini-3\.5-flash-lite/);
 });
 test('the built-in demo talks through the same brain', async () => {
-  const r = await (await post('/api/talk', { text: 'reverse it', lang: 'en', to: { name: 'Iya Bose Stores', short: 'Iya Bose', bank: 'GTBank' }, amount: 15000, scenario: 'stuck', t: 60, told: [], history: [] })).json(); assert.equal(r.reply, say.reply);
+  const r = await (await post('/api/talk', { text: 'reverse it', lang: 'en', to: { name: 'Iya Bose Stores', short: 'Iya Bose', bank: 'GTBank' }, amount: 15000, scenario: 'stuck', t: 60, told: [], history: [] })).json(); assert.equal(r.reply, say.reply); assert.match(r.sound, /^[a-f0-9]{24}$/);
 });
 test('YarnGPT speaks, and the same sentence is bought once', async () => {
   seen = []; for (let i = 0; i < 2; i++) { const r = await post('/api/speak', { text: 'Your ₦15,000 dey road', lang: 'pcm' }); assert.equal(await r.text(), 'YARN'); }
-  seen = seen.filter((x) => !x.url.endsWith('/voices')); assert.equal(seen.length, 1); assert.equal(JSON.parse(seen[0].body).voice, 'idera'); assert.equal(JSON.parse(Buffer.from(seen[0].body, 'latin1')).text, 'Your 15,000 naira dey road');
+  seen = seen.filter((x) => x.url.endsWith('/conversation') && x.body.includes('dey road')); assert.equal(seen.length, 1); assert.equal(JSON.parse(seen[0].body).voice, 'idera'); assert.equal(JSON.parse(Buffer.from(seen[0].body, 'latin1')).text, 'Your 15,000 naira dey road');
+});
+test('a sentence can be played while it is being made', async () => {
+  const { sound } = await (await post('/api/voice', { text: 'How far Tola, na PayOnce be this.' })).json(); const r = await fetch(`${base}/api/sound/${sound}`); assert.equal(r.headers.get('content-type'), 'audio/mpeg'); assert.equal(await r.text(), 'YARN');
+  assert.equal((await fetch(`${base}/api/sound/nope`)).status, 404);
 });
 test('listening works with a WAV, and falls back for other recordings', async () => {
   const send = (b, t) => fetch(`${base}/api/listen?lang=en`, { method: 'POST', headers: { 'content-type': t }, body: b }).then((r) => r.json());

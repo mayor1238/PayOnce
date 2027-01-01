@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,20 +35,23 @@ async function askGoogle(b, { messages, response_format }, ms) {
   const sys = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n'), contents = messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: parts(m.content) }));
   if (contents[0]?.role === 'model') contents.unshift({ role: 'user', parts: [{ text: '(Tola picks up the call)' }] });
   const ask = (model, think) => fetch(`${b.base}/models/${model}:generateContent`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': b.key }, signal: AbortSignal.timeout(ms * .7),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': b.key }, signal: AbortSignal.timeout(ms),
     body: JSON.stringify({ contents, ...(sys && { systemInstruction: { parts: [{ text: sys }] } }), generationConfig: { ...(response_format && { responseMimeType: 'application/json' }), ...(think && { thinkingConfig: { thinkingLevel: 'low' } }) } }),
   });
-  // Free models get busy. Start with the last one that worked, and move on until one answers.
-  let r, why; const list = [...new Set([b.good, b.model, 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'].filter(Boolean))], until = Date.now() + ms * 1.6;
-  for (const model of list) {
-    if (Date.now() > until) break;
-    try {
-      r = await ask(model, true); if (r.status === 400) r = await ask(model, false); // a model without thinking levels
-      if (r.ok) { b.good = model; break; }
-      why = `gemini answered ${r.status}`; console.warn(model, r.status); r = null; if (why.endsWith('401') || why.endsWith('403')) break;
-    } catch { why ||= 'gemini took too long'; r = null; }
-  }
-  if (!r) throw new Error(why || 'gemini took too long');
+  // Free models get busy or slow. If one fails, or has not answered in 2.5 seconds, the next starts too, and the first answer wins.
+  const list = [...new Set([b.good, b.model, 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'].filter(Boolean))];
+  const r = await new Promise((ok, no) => {
+    let next = 0, open = 0, why = '', won = false, timer; const end = setTimeout(() => { won = true; clearTimeout(timer); no(new Error(why || 'gemini took too long')); }, ms);
+    const go = async () => {
+      clearTimeout(timer); if (won || next >= list.length) return; const model = list[next++]; open++; timer = setTimeout(go, 2500);
+      try {
+        let q = await ask(model, true); if (q.status === 400) q = await ask(model, false); // a model without thinking levels
+        if (won) return; if (q.ok) { won = true; clearTimeout(timer); clearTimeout(end); b.good = model; return ok(q); }
+        why = `gemini answered ${q.status}`; console.warn(model, q.status); if (q.status === 401 || q.status === 403) next = list.length;
+      } catch { why ||= 'gemini took too long'; }
+      open--; if (won) return; if (next < list.length) go(); else if (!open) { won = true; clearTimeout(timer); clearTimeout(end); no(new Error(why)); }
+    }; go();
+  });
   const text = ((await r.json()).candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
   if (!text) throw new Error('gemini answered 200 with no words'); return { role: 'assistant', content: text };
 }
@@ -86,7 +89,8 @@ async function talkTo({ text, lang, history, to, amount, scenario, t, told }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t) || !(amount > 0) || !to?.name || !to.bank || !to.short) return [400, { error: 'Bad request.' }];
   const cap = (s) => String(s).replace(/[<>\n\r]/g, ' ').slice(0, 60), upTo = (n) => Math.max(0, Math.min(LAST, Math.round(Number(n) || 0)));
   const x = replay({ to: { name: cap(to.name), short: cap(to.short), bank: cap(to.bank) }, amount, scenario, start: 50700, t: upTo(t), told: (Array.isArray(told) ? told : []).slice(-20).filter((m) => GOOD.includes(m?.wants)).map((m) => ({ t: upTo(m.t), wants: m.wants, askFirst: m.askFirst === true })) });
-  return [200, await converse(x, { text: text.slice(0, 400), lang: okLang(lang), history: Array.isArray(history) ? history : [] }, AI ? chatJSON : null)];
+  const out = await converse(x, { text: text.slice(0, 400), lang: okLang(lang), history: Array.isArray(history) ? history : [] }, AI ? chatJSON : null);
+  return [200, { ...out, ...(out.reply && VOICE === 'yarngpt' && { sound: startSound(out.reply) }) }];
 }
 async function agent({ text, scenario, t, lang, amount }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t)) return [400, { error: 'Say or type what happened.' }];
@@ -129,7 +133,6 @@ async function yarnListen(buf, type) {
   }
   return sorry;
 }
-const spoken = new Map(); // the same sentence is paid for once
 let voiceName = env.YARNGPT_VOICE || '';
 async function pickVoice() { // YarnGPT wants a voice by name, and its list can change
   if (voiceName) return voiceName;
@@ -137,15 +140,35 @@ async function pickVoice() { // YarnGPT wants a voice by name, and its list can 
   const list = [j, j?.voices, j?.data, j?.items, j?.data?.voices].find(Array.isArray) || [], name = (v) => (typeof v === 'string' ? v : v?.name || v?.id);
   return (voiceName = name(list.find((v) => v?.default) || list[0]) || 'idera');
 }
+// A sentence starts playing while the rest is still being made, and the same sentence is paid for once.
+const sounds = new Map(), aloud = (t) => t.trim().replace(/₦\s?([\d,]+)/g, '$1 naira');
+function startSound(words) {
+  const text = aloud(words), id = createHash('sha1').update(text).digest('hex').slice(0, 24);
+  if (sounds.has(id)) return id;
+  const s = { bits: [], over: false, bad: null, began: Date.now(), first: 0, tell: new Set() }, shout = () => { for (const f of s.tell) f(); };
+  if (sounds.size > 200) sounds.delete(sounds.keys().next().value); sounds.set(id, s);
+  (async () => {
+    const r = await fetch(`${YARN}/api/v1/streaming/conversation`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.YARNGPT_API_KEY}`, 'idempotency-key': randomUUID() }, body: JSON.stringify({ text, voice: await pickVoice(), output_format: 'mp3' }), signal: AbortSignal.timeout(40000) });
+    if (!r.ok) { const e = (await r.json().catch(() => ({}))).error || {}; throw new Error(`YarnGPT answered ${r.status} ${[e.code, e.message].filter(Boolean).join(' ').slice(0, 300)}`); }
+    for await (const c of r.body) { s.first ||= Date.now() - s.began; s.bits.push(Buffer.from(c)); shout(); }
+  })().catch((e) => { s.bad = e; sounds.delete(id); console.warn(e.message); }).finally(() => { s.over = true; shout(); });
+  return id;
+}
+async function playSound(res, id) {
+  const s = sounds.get(id); if (!s) return [404, { error: 'No such sound.' }];
+  const more = (n) => new Promise((ok) => { const f = () => { if (s.bits.length > n || s.over) { s.tell.delete(f); ok(); } }; s.tell.add(f); f(); });
+  await more(0); if (!s.bits.length) return [502, { error: 'No voice right now.' }];
+  res.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', ...(s.over && !s.bad && { 'content-length': s.bits.reduce((n, b) => n + b.length, 0) }) });
+  for (let n = 0; !res.destroyed; ) { while (n < s.bits.length) res.write(s.bits[n++]); if (s.over) break; await more(n); }
+  res.end();
+}
 async function yarnSpeak(text) {
-  if (spoken.has(text)) return spoken.get(text);
-  const r = await fetch(`${YARN}/api/v1/streaming/conversation`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.YARNGPT_API_KEY}`, 'idempotency-key': randomUUID() }, body: JSON.stringify({ text, voice: await pickVoice(), output_format: 'mp3' }), signal: AbortSignal.timeout(25000) });
-  if (!r.ok) { const e = (await r.json().catch(() => ({}))).error || {}; throw new Error(`YarnGPT answered ${r.status} ${[e.code, e.message, JSON.stringify(e.details?.errors || e.details || '')].filter(Boolean).join(' ').slice(0, 300)}`); }
-  const a = Buffer.from(await r.arrayBuffer()); if (spoken.size > 150) spoken.delete(spoken.keys().next().value); spoken.set(text, a); return a;
+  const s = sounds.get(startSound(text)); await new Promise((ok) => { const f = () => s.over && ok(); s.tell.add(f); f(); });
+  if (s.bad) throw s.bad; return Buffer.concat(s.bits);
 }
 async function speak(res, { text, lang }) {
   const send = (a) => { res.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': a.length, 'cache-control': 'no-store' }); res.end(a); };
-  if (env.YARNGPT_API_KEY && typeof text === 'string' && text.trim() && text.length <= 500) try { return send(await yarnSpeak(text.trim().replace(/₦\s?([\d,]+)/g, '$1 naira'))); } catch (e) { console.warn(e.message); if (!env.SPITCH_API_KEY) return [502, { error: 'No voice right now.' }]; }
+  if (env.YARNGPT_API_KEY && typeof text === 'string' && text.trim() && text.length <= 500) try { return send(await yarnSpeak(text)); } catch (e) { console.warn(e.message); if (!env.SPITCH_API_KEY) return [502, { error: 'No voice right now.' }]; }
   if (!VOICE) return [503, { error: 'Voice is not set up.' }];
   if (typeof text !== 'string' || !text.trim() || text.length > 500 || !LANGS[lang]) return [400, { error: 'Bad request.' }];
   const call = (language) => fetch(`${SPITCH}/v1/speech`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${env.SPITCH_API_KEY}` }, body: JSON.stringify({ text, voice: env.SPITCH_VOICE || 'ngozi', format: 'mp3', ...(language && { language }) }), signal: AbortSignal.timeout(30000) });
@@ -187,9 +210,9 @@ async function checkKeys() {
   if (Date.now() - checked.at < 60000) return [200, checked.result];
   checked = { at: Date.now(), result: { note: 'Still checking. Refresh in a few seconds.' } };
   const tryIt = async (fn) => { try { return await fn(); } catch (e) { const code = (e.message.match(/answered (\d+)/) || [])[1]; return `NOT working: ${code ? e.message : 'no answer'}. ${{ 400: 'Key or model name not accepted.', 401: 'Key not accepted. Copy it again, or make a new one.', 402: 'No credit left.', 403: 'This key is not allowed to do this.', 429: 'Too many requests or free limit reached. Wait, or use another key.', 503: 'Too busy right now. Your key is fine. Try again in a minute.' }[code] || ''}`; } }, out = {};
-  for (const b of BRAINS) out[`AI, ${b.name}`] = await tryIt(async () => `working. It said: ${String((await askOne(b, { messages: [{ role: 'user', content: 'Greet Tola in Nigerian Pidgin in five words.' }] }, 20000)).content).slice(0, 120)}`);
+  for (const b of BRAINS) out[`AI, ${b.name}`] = await tryIt(async () => { const t = Date.now(), m = await askOne(b, { messages: [{ role: 'user', content: 'Greet Tola in Nigerian Pidgin in five words.' }] }, 15000); return `working in ${Date.now() - t} ms${b.good ? ` with ${b.good}` : ''}. It said: ${String(m.content).slice(0, 120)}`; });
   if (!AI) out.AI = 'no key yet. Add GEMINI_API_KEY.';
-  out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => `working, YarnGPT, ${(await yarnSpeak('How far, Tola?')).length} bytes of sound, voice ${voiceName}`) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
+  out.Voice = env.YARNGPT_API_KEY ? await tryIt(async () => { const w = 'How far Tola, na PayOnce dey call you.'; await yarnSpeak(w); const q = sounds.get(startSound(w)); return `working, YarnGPT, voice ${voiceName}. First sound after ${q.first} ms`; }) : VOICE ? 'Spitch key is set' : 'no key yet. Add YARNGPT_API_KEY. Until then the phone’s own voice speaks.';
   out.Listening = EARS || 'the browser’s own listening'; out.Paystack = PAYSTACK ? 'test key is set' : 'no key yet. Add PAYSTACK_SECRET_KEY.';
   checked.result = out; return [200, out];
 }
@@ -217,6 +240,7 @@ export const server = http.createServer(async (req, res) => {
   if (path === '/api/health') return json(200, { ok: true, ai: AI, voice: VOICE, ears: EARS, paystack: PAYSTACK, version: 4 });
   if (path.startsWith('/api/')) {
     if (path === '/api/check') return limited(req) ? json(429, { error: 'Wait a minute.' }) : json(...(await checkKeys()));
+    if (path.startsWith('/api/sound/') && req.method === 'GET') { const out = await playSound(res, path.slice(11)); return out && json(...out); }
     if (path.startsWith('/api/transfers')) {
       if (req.method === 'POST' && limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
       try { const b = req.method === 'POST' ? JSON.parse(await read(req, 20000)) : {}; return json(...(await live(req.method, path, b || {}, url.searchParams, AI ? chatJSON : null))); } catch (e) { console.error(path, e.message); return json(400, { error: 'Bad request.' }); }
@@ -225,7 +249,7 @@ export const server = http.createServer(async (req, res) => {
     if (limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
     try {
       if (path === '/api/listen') return json(...(await listen(await read(req, 4e6), String(req.headers['content-type'] || ''), url.searchParams.get('lang'))));
-      const fn = { '/api/agent': agent, '/api/talk': talkTo, '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
+      const fn = { '/api/agent': agent, '/api/talk': talkTo, '/api/voice': async ({ text }) => (VOICE !== 'yarngpt' ? [503, { error: 'Voice is not set up.' }] : typeof text !== 'string' || !text.trim() || text.length > 500 ? [400, { error: 'Bad request.' }] : [200, { sound: startSound(text) }]), '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
         '/api/pay': async () => needTest() || [200, await start(`${home(req).replace(/\/$/, '')}/`)],
         '/api/refund': async ({ reference }) => needTest() || (ours(reference) ? [200, { status: (await refund(reference)).status }] : [400, { error: 'Unknown payment.' }]) }[path];
       if (!fn) return json(404, { error: 'Not found' });

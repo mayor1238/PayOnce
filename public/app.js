@@ -5,7 +5,7 @@ import { wantsByRules } from './engine/agent.js';
 import { CLOSES } from './engine/errand.js';
 import * as T from './engine/talk.js';
 import { AGENT, ERRAND, LANGS, SAY } from './engine/words.js';
-import { chime, has, hush, listen, meter, post, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
+import { chime, has, hush, gotSound, listen, meter, post, prepare, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -191,6 +191,7 @@ function slide(label, done) {
 function begin(p, n, why) {
   const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `PO${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
   T.begin(x); S.txs.unshift(x); status(x);
+  if (!['ok', 'late'].includes(x.scenario)) { prepare(opening(x), S.lang); prepare(WAIT[S.lang], S.lang); } // the greeting is ready before the phone rings
 }
 
 // ---------- The journey of the money, as the bank can see it ----------
@@ -255,13 +256,14 @@ function toast(x) {
 }
 
 // ---------- The call ----------
+const WAIT = { en: 'Okay, let me check that for you.', pcm: 'Okay, make I check am for you.', yo: 'Ó dáa, jẹ́ kí n yẹ̀ ẹ́ wò fún ọ.' };
 const langs = () => `<select aria-label="Language">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === S.lang ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
 function incoming(x) {
   const c = S.call = { x, stage: 'ring' };
   const v = el(`<section class="call ring" aria-label="Incoming call"><div class="top">${langs()}</div><div class="caller"><div class="orb">${I.call}</div><h2>PayOnce</h2><p>Your money assistant is calling</p><p class="about"></p><p>It never asks for your PIN</p></div><div class="pick"><button class="no" type="button"><i>${I.call}</i>Decline</button><button class="yes" type="button"><i>${I.call}</i>Answer</button></div></section>`);
   txt(v.querySelector('.about'), x.live ? 'About your Paystack payment' : `About your ${naira(x.amount)} to ${x.to.short}`);
-  v.querySelector('select').onchange = (e) => { S.lang = e.target.value; };
-  on(v.querySelector('.no'), hang); on(v.querySelector('.yes'), () => connect(c)); $('over').replaceChildren(v); ring();
+  v.querySelector('select').onchange = (e) => { S.lang = e.target.value; prepare(opening(x), S.lang); prepare(WAIT[S.lang], S.lang); };
+  prepare(opening(x), S.lang); on(v.querySelector('.no'), hang); on(v.querySelector('.yes'), () => connect(c)); $('over').replaceChildren(v); ring();
   setTimeout(() => { if (S.call === c && c.stage === 'ring') { hang(); toast(x); } }, 40000);
 }
 function dial(x) { if (S.call) return; x.called = true; x.said = keyOf(x); connect(S.call = { x }); }
@@ -290,8 +292,8 @@ function chips() {
 }
 async function talk(text) {
   const c = S.call; if (c?.stage !== 'live') return; unlisten(); const mine = ++c.turn; c.news = false;
-  const it = $('over').querySelector('.it'); it.replaceChildren(...text.split(' ').flatMap((w, i) => { const n = txt(el('<span></span>'), w); n.style.animationDelay = `${i * .26}s`; return [n, ' ']; })); it.parentNode.scrollTop = 0; mode('speaking'); chips();
-  const r = await say(text, S.lang); if (S.call !== c || c.turn !== mine || r === 'cut') return;
+  const it = $('over').querySelector('.it'); it.replaceChildren(...text.split(' ').flatMap((w, i) => { const n = txt(el('<span></span>'), w); n.style.animationDelay = `${i * .32}s`; return [n, ' ']; })); it.parentNode.scrollTop = 0; it.classList.add('hold'); mode('speaking', has.voice ? 'Connecting the voice…' : ''); chips();
+  const r = await say(text, S.lang, () => { if (c.turn === mine) { it.classList.remove('hold'); mode('speaking'); } }); if (S.call !== c || c.turn !== mine || r === 'cut') return;
   if (c.news) return talk(now(c.x)); ear();
 }
 async function ear() {
@@ -309,7 +311,10 @@ async function hear(text) {
   hush(); unlisten(); txt($('over').querySelector('.you'), `“${text}”`); mode('thinking');
   if (x.live) { await poll(x); x.said = keyOf(x); return c.turn === mine && talk(now(x)); }
   if (!x.heard.length) x.heard.push({ who: 'it', text: opening(x) });
+  // If the answer takes a moment, say so, as a person would.
+  let filler = null; const slow = setTimeout(() => { if (S.call === c && c.turn === mine) filler = say(WAIT[S.lang], S.lang); }, 600);
   const r = await talkTo({ text, lang: S.lang, history: x.heard, to: x.to, amount: x.amount, scenario: x.scenario, t: x.t, told: x.told });
+  clearTimeout(slow); if (r?.reply) gotSound(r.reply, S.lang, r.sound); if (filler) await filler;
   if (S.call !== c || c.turn !== mine) return;
   // No server: simple rules still do the right thing.
   const got = r || (x.job.state === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|send|oya|b[eẹ])/i.test(text) ? { wants: 'yes' } : wantsByRules(x.to.bank === 'OPay' ? T.swap(text) : text));
