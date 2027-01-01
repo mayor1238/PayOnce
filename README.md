@@ -10,16 +10,20 @@ Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Probl
 
 The demo is a made-up bank app, Harbour Bank, with PayOnce built in.
 
-1. Beside the phone, choose what should really happen to the money. PayOnce isn't told.
-2. Send ₦15,000. The app shows each step: your account, NIBSS, her bank, Iya Bose.
-3. If the money sticks, PayOnce steps in by itself, speaks first and says what is safe.
-4. Ask it something, tap a suggestion, or change your mind. Try "Send money" again while the first payment is open: PayOnce stops you.
+1. Beside the phone (or under "Demo" on a phone), choose what really happens to the money. PayOnce isn't told.
+2. Sign in with any 6 numbers, tap "Transfer money", choose who and how much, and enter any 4-number PIN.
+3. Watch each step: your account, NIBSS, the other bank, the person.
+4. If the money is delayed, PayOnce rings you in the app. Answer, and it tells you where the money is and what is safe. Then just talk, or tap or type.
+5. Change your mind: "Send it to their OPay instead". It sends only after the first money is back, so you pay once.
+6. Try to pay the same person while the first transfer is open. PayOnce stops you.
 
 "What PayOnce checked and decided" shows every decision and its time.
 
+To run the AI on a Google AI Studio key, set `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_API_KEY` and `LLM_MODEL` (a Gemini Flash model).
+
 ## Connected to a real payment platform
 
-With a Paystack test key, PayOnce checks real Paystack payments made with pretend money. Beside the phone, choose "Real Paystack test payment", send the money, pay on Paystack's page with a [Paystack test card](https://paystack.com/docs/payments/test-payments/), and PayOnce asks Paystack what happened. Refund it and watch the answer change. Live keys are refused.
+With a Paystack test key, PayOnce checks real Paystack payments made with pretend money. Beside the phone, choose "Real Paystack test payment", tap "Transfer money", pay on Paystack's page with a [Paystack test card](https://paystack.com/docs/payments/test-payments/), and PayOnce asks Paystack what happened. Refund it and watch the answer change. Live keys are refused.
 
 A bank app or shop would make one call:
 
@@ -58,7 +62,7 @@ If the AI skips a check, the rules make it. If the AI says "send it again" when 
 
 This is the hard part of the brief: a new instruction arrives while nobody knows what the first action did. Tell PayOnce something like:
 
-> "Send it to her OPay instead, if it hasn't gone. If it has landed, leave it. I only have 15k."
+> "Send it to their OPay instead, if it hasn't gone. If it has landed, leave it. I only have 15k."
 
 | In the brief | In PayOnce | What it does |
 | --- | --- | --- |

@@ -4,24 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PayOnce</title>
-<meta name="description" content="A voice agent inside your bank app. When a transfer gets stuck, it steps in before you pay twice.">
+<meta name="description" content="When your bank transfer gets stuck, PayOnce calls you, tells you where the money is and stops you paying twice.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="page">
-  <section class="intro">
+  <div class="phone" aria-label="Demo bank app"><div id="view"></div><div id="toast" role="status"></div><div id="over"></div></div>
+  <aside class="side" id="side">
+    <button class="shut" id="shut" type="button">Back to the app</button>
     <h1>PayOnce</h1>
-    <p>A voice agent inside your bank app. When a transfer gets stuck, it steps in before you pay twice.</p>
-  </section>
-  <div id="phone" class="phone" aria-label="Demo bank app"></div>
-  <aside class="side">
-    <h2>What should happen to the money?</h2>
-    <p>Choose, then send ₦15,000 in the app. PayOnce isn’t told which one you picked.</p>
+    <p class="lead">When your transfer gets stuck, PayOnce calls you, tells you where the money is, and stops you paying twice.</p>
+    <h2>What happens to the money?</h2>
+    <p>Choose, then make a transfer in the app. PayOnce isn’t told which one you picked.</p>
     <div id="picks" class="picks"></div>
     <button id="skip" type="button" hidden>Skip ahead 1 minute</button>
     <div id="logbox" hidden><h2>What PayOnce checked and decided</h2><ol id="log"></ol></div>
-    <p class="fine" id="about">Harbour Bank is made up. This is a simulation, and no real money moves.</p>
+    <p class="fine" id="about"></p>
     <p class="fine"><a href="brief/index.html">HackOrbit Problem 1: the same engine solving the print shop case</a></p>
   </aside>
 </div>

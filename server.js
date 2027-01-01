@@ -40,9 +40,9 @@ async function check({ reference, text, role, language }) {
 const needTest = () => !PAYSTACK && [503, { error: 'Paystack test mode is not set up on this server.' }];
 const home = (req) => env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://${req.headers.host}`;
 
-async function agent({ text, scenario, t, lang }) {
+async function agent({ text, scenario, t, lang, amount }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t)) return [400, { error: 'Say or type what happened.' }];
-  return [200, await answer({ text: text.slice(0, 500), scenario, t: Math.max(0, Math.min(LAST, Math.round(t))), lang }, AI ? think : null)];
+  return [200, await answer({ text: text.slice(0, 500), scenario, t: Math.max(0, Math.min(LAST, Math.round(t))), lang, ...(Number.isFinite(amount) && amount > 0 && { amount }) }, AI ? think : null)];
 }
 
 // ---------- Voice (Spitch) ----------
