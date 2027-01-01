@@ -44,9 +44,12 @@ const ans = (where, text, evidence, flags = {}) => ({ where, text, evidence, ...
 // the first payment cannot land, and the money is back.
 export function decide(findings) {
   const evidence = findings.flatMap((f) => f.evidence);
-  const b = assess(ID, evidence), refunded = findings.some((f) => f.refunded);
-  if (b.state === 'started') return 'received';
-  if (isDead(b)) return refunded ? 'reversed' : 'failed';
+  const has = (flag) => findings.some((f) => f[flag]);
+  const b = assess(ID, evidence), refunded = has('refunded');
+  // Received, then fully or partly on its way back.
+  if (b.state === 'started') return refunded ? 'reversed' : has('refundPending') ? 'failed' : 'received';
+  if (isDead(b)) return refunded ? 'reversed' : has('declined') && !has('refundPending') ? 'declined' : 'failed';
+  if (has('unfinished')) return 'unfinished';
   if (b.state === 'queued') return 'pending';
   return 'unknown'; // silence, or final answers that disagree
 }
