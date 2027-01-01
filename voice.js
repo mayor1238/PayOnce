@@ -4,8 +4,9 @@ const HOME = location.hostname.endsWith('github.io') ? 'https://payonce-kb4c.onr
 export const api = (path) => new URL(`api/${path}`, HOME);
 export const post = (path, body) => fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 let voiced = false, ears = false;
-export const has = { paystack: false };
-export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { voiced = !!h.voice; ears = !!h.ears; has.paystack = h.paystack === true && HOME === import.meta.url; }).catch(() => {});
+export const has = { paystack: false, ai: false, voice: false };
+export const meter = { on: () => {} }; // how loud the person is, 0 to 1
+export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { voiced = has.voice = !!h.voice; has.ai = !!h.ai; ears = !!h.ears; has.paystack = h.paystack === true && HOME === import.meta.url; }).catch(() => {});
 
 export async function talkTo(body) {
   try { const r = await post('talk', body); return r.ok ? await r.json() : null; } catch { return null; }
@@ -51,6 +52,11 @@ export function ring() {
 }
 export function quiet() { clearInterval(bell); bell = null; navigator.vibrate?.(0); }
 
+export function chime(good = true) {
+  const c = sound(); if (!c) return;
+  (good ? [660, 990] : [330, 262]).forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * .13; o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.14, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .35); o.connect(g).connect(c.destination); o.start(t); o.stop(t + .36); });
+}
+
 // ---------- Listening ----------
 let stopRec = null;
 export function unlisten() { const s = stopRec; stopRec = null; s?.(); }
@@ -81,11 +87,11 @@ async function record(lang) {
   const watch = setInterval(() => {
     const at = Date.now(); let v = 1;
     if (a) { a.getFloatTimeDomainData(buf); v = Math.sqrt(buf.reduce((n, x) => n + x * x, 0) / buf.length); }
-    floor = Math.min(floor, Math.max(v, .002)); if (v > Math.max(.012, floor * 3)) { spoke = true; last = at; }
+    floor = Math.min(floor, Math.max(v, .002)); meter.on(a ? Math.min(1, v * 9) : .3); if (v > Math.max(.012, floor * 3)) { spoke = true; last = at; }
     if ((spoke && at - last > 1300) || (!spoke && at - began > 7000) || at - began > 20000) rec.state === 'recording' && rec.stop();
   }, 100);
   await new Promise((ok) => { rec.onstop = ok; rec.start(); });
-  clearInterval(watch); src?.disconnect(); end(); if (stopRec === mine) stopRec = null;
+  clearInterval(watch); meter.on(0); src?.disconnect(); end(); if (stopRec === mine) stopRec = null;
   if (cut) return { fail: 'cut' }; if (!spoke) return { fail: 'missed' };
   try { const wav = await toWav(new Blob(bits, { type: rec.mimeType })); const r = await fetch(`${api('listen')}?lang=${lang || ''}`, { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: wav }); const j = await r.json(); return r.ok && j.text ? { text: j.text } : { fail: 'missed' }; } catch { return { fail: 'missed' }; }
 }

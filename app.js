@@ -5,7 +5,7 @@ import { wantsByRules } from './engine/agent.js';
 import { CLOSES } from './engine/errand.js';
 import * as T from './engine/talk.js';
 import { AGENT, ERRAND, LANGS, SAY } from './engine/words.js';
-import { has, hush, listen, post, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
+import { chime, has, hush, listen, meter, post, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
@@ -14,6 +14,7 @@ const txt = (node, s) => { if (node.textContent !== s) node.textContent = s; ret
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const svg = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
+  home: svg('<path d="m4 11 8-7 8 7v9h-5v-6H9v6H4z"/>'), list: svg('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'), link: svg('<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'), go: svg('<path d="m9 5 7 7-7 7"/>', 2.5), play: svg('<path d="M8 5v14l11-7z"/>'),
   back: svg('<path d="m15 5-7 7 7 7"/>', 2.5), del: svg('<path d="M9 6h11v12H9l-6-6zM12 10l4 4m0-4-4 4"/>'), out: svg('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>'),
   eye: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'), send: svg('<path d="M7 17 17 7M8 7h9v9"/>', 2.5),
   finger: svg('<path d="M12 11v3a9 9 0 0 1-2 6M8 20a12 12 0 0 0 1-6v-3a3 3 0 0 1 6 0v3c0 2 0 4-1 6M5 17c.6-1.400 1-3 1-5a6 6 0 0 1 12 0v4M5 7a9 9 0 0 1 14 0"/>', 1.8),
@@ -44,7 +45,12 @@ const moves = (x) => (x.live ? [] : [
 const all = () => S.txs.flatMap((x) => moves(x).reverse());
 const balance = () => START + all().reduce((n, m) => n + m.n, 0);
 const isOpen = (x) => !x.live && T.isOpen(x);
-const show = (name, ...nodes) => { S.screen = name; $('view').className = name; $('view').replaceChildren(...nodes); $('view').scrollTop = 0; };
+const TABS = [['home', 'Home', 'home', () => home()], ['activity', 'Activity', 'list', () => activity()], ['agent', 'PayOnce', 'call', () => agent()]];
+function show(name, ...nodes) {
+  const fresh = name !== S.screen; S.screen = name; const v = $('view'), y = v.scrollTop; v.className = name + (fresh ? ' enter' : ''); v.replaceChildren(...nodes); v.scrollTop = fresh ? 0 : y;
+  $('nav').hidden = !TABS.some(([k]) => k === name);
+  $('nav').replaceChildren(...TABS.map(([k, label, icon, fn]) => { const b = on(el(`<button type="button" ${k === name ? 'aria-current="page"' : ''}>${I[icon]}<span>${label}</span></button>`), fn); if (k === 'home' && S.txs.some(isOpen)) b.classList.add('dot'); return b; }));
+}
 const bar = (title, back) => { const b = el(`<header class="bar"><button type="button" aria-label="Back">${I.back}</button><h2></h2></header>`); txt(b.lastChild, title); on(b.firstChild, back); return b; };
 
 // ---------- Number pad ----------
@@ -54,7 +60,7 @@ function pad(count, done, extra) {
   let got = 0, over = false;
   const p = el(`<div class="pad"><div class="dots" role="img" aria-label="0 of ${count} entered">${'<i></i>'.repeat(count)}</div><div class="keys"></div></div>`);
   const press = (k) => {
-    if (over) return; got = k === 'Backspace' ? Math.max(0, got - 1) : got + 1;
+    if (over) return; navigator.vibrate?.(8); got = k === 'Backspace' ? Math.max(0, got - 1) : got + 1;
     [...p.firstChild.children].forEach((d, i) => d.classList.toggle('on', i < got)); p.firstChild.setAttribute('aria-label', `${got} of ${count} entered`);
     if (got === count) { over = true; typed = null; setTimeout(done, 180); }
   };
@@ -71,23 +77,71 @@ function login() {
   v.append(pad(6, home, I.finger), el('<p class="hint">Demo: tap any 6 numbers. Don’t use your real passcode.</p>')); show('login', v);
 }
 
+// ---------- The road the money travels ----------
+// Where the money is right now: 0 you, 1 the switch, 2 the other bank.
+function spot(x) {
+  const v = x.live ? x.verdict : x.job.verdict;
+  if (!x.live && x.job.runs.length > 1) return x.job.state === 'sent' ? [2, 'good'] : [1, 'busy'];
+  if (v === 'received') return [2, 'good']; if (v === 'reversed') return [0, 'good'];
+  if (v === 'failed' || v === 'declined') return [x.live || x.t - TRANSFERS[x.scenario].rejected > 20 ? 1 : 2, 'bad'];
+  if (x.live) return v ? [1, 'stuck'] : [.5, 'busy'];
+  return x.t >= T.STUCK_AFTER ? [1, 'stuck'] : [x.t < 10 ? .5 : 1, 'busy'];
+}
+function road(x, ask) {
+  const r = el(`<div class="road"><i class="line"></i><i class="gone"></i><div class="hubs"></div><i class="coin" aria-hidden="true">₦</i></div>`), tag = ask ? 'button type="button"' : 'div';
+  [[initials(ME), 'You'], [I.link, x.live ? 'Paystack' : 'NIBSS'], ['', '']].forEach(([a, b], i) => { const n = el(`<${tag} class="hub"><i>${a}</i><span>${b}</span></${tag.split(' ')[0]}>`); if (ask) on(n, () => ask(i, n)); r.querySelector('.hubs').append(n); });
+  drive(r, x); return r;
+}
+function drive(r, x) {
+  const [at, mood] = spot(x), end = r.querySelector('.hubs').lastChild, bank = !x.live && x.job.runs.length > 1 ? alt(x) : x.live ? 'Shop' : x.to.bank;
+  r.dataset.mood = mood; r.style.setProperty('--at', at / 2); txt(end.lastChild, bank); txt(end.firstChild, initials(bank));
+}
+
 // ---------- Home ----------
+const PAST = [{ name: 'Salary', note: 'Yesterday', n: 60000 }, { name: 'Electricity', note: 'Tuesday', n: -5000 }, { name: 'Airtime', note: 'Monday', n: -1000 }];
+function row(m) {
+  const wait = m.x && m.n < 0 && isOpen(m.x), inner = `<i class="dir ${m.n > 0 ? 'plus' : ''}">${I.send}</i><span>${m.name}<small>${wait ? '<em>Not yet delivered</em>' : m.note}</small></span><b class="${m.n > 0 ? 'plus' : ''}">${m.n > 0 ? '+' : '−'}${money(Math.abs(m.n))}</b>`;
+  return m.x ? on(el(`<li><button type="button">${inner}</button></li>`), () => status(m.x)) : el(`<li><div>${inner}</div></li>`);
+}
+let shown = START;
+function roll(node) { // the balance counts to its new value
+  const to = balance(), from = shown; shown = to; if (S.hide) return txt(node, '₦ ••••••'); if (from === to) return txt(node, money(to));
+  const t0 = performance.now(), step = (t) => { const k = Math.min(1, (t - t0) / 700); txt(node, S.hide ? '₦ ••••••' : money(k < 1 ? Math.round(from + (to - from) * (1 - (1 - k) ** 3)) : to)); if (k < 1 && node.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
 function home() {
   typed = null;
   const v = el(`<section><header class="hello"><i class="face" style="background:#ffe9ae">${initials(ME)}</i><div>Good day,<b>Tola</b></div><button class="demo" type="button">Demo</button><button class="icon" type="button" aria-label="Sign out">${I.out}</button></header>
-    <div class="card"><p>Available balance <button type="button" aria-label="Show or hide balance">${I.eye}</button></p><strong></strong><small>Savings, 0045 218 893</small></div>
-    <button class="go wide" type="button">${I.send}Transfer money</button>
-    <h3>Send to</h3><div class="people"></div><h3>Transactions</h3><ul class="tx"></ul></section>`);
+    <div class="card"><p>Available balance <button type="button" aria-label="Show or hide balance">${I.eye}</button></p><strong></strong><button class="cta" type="button">${I.send}Transfer money</button></div>
+    <div class="live"></div><h3>Send to</h3><div class="people"></div><h3>Recent</h3><ul class="tx"></ul></section>`);
   on(v.querySelector('.demo'), () => { $('side').classList.add('open'); scrollTo(0, 0); }); on(v.querySelector('.icon'), login);
-  const amt = v.querySelector('.card strong'), draw = () => txt(amt, S.hide ? '₦ ••••••' : money(balance())); draw();
-  on(v.querySelector('.card button'), () => { S.hide = !S.hide; draw(); });
-  on(v.querySelector('.go'), () => to());
+  const amt = v.querySelector('.card strong'); roll(amt); on(v.querySelector('.card p button'), () => { S.hide = !S.hide; roll(amt); });
+  on(v.querySelector('.cta'), () => to());
+  for (const x of S.txs.filter(isOpen)) { const c = on(el(`<button class="track" type="button"><span class="who2"><b></b><small></small></span></button>`), () => status(x)); txt(c.querySelector('b'), `${naira(x.amount)} to ${x.to.short}`); c.append(road(x)); c.x = x; v.querySelector('.live').append(c); }
   for (const p of PEOPLE) v.querySelector('.people').append(on(el(`<button type="button">${face(p)}<span>${p.short}</span></button>`), () => to(p)));
-  for (const m of [...all(), { name: 'Salary', note: 'Yesterday', n: 60000 }, { name: 'Electricity', note: 'Tuesday', n: -5000 }, { name: 'Airtime', note: 'Monday', n: -1000 }]) {
-    const inner = `<i class="dir ${m.n > 0 ? 'plus' : ''}">${I.send}</i><span>${m.name}<small>${m.x && m.n < 0 && isOpen(m.x) ? '<em>Not yet delivered</em>' : m.note}</small></span><b class="${m.n > 0 ? 'plus' : ''}">${m.n > 0 ? '+' : '−'}${money(Math.abs(m.n))}</b>`;
-    v.querySelector('.tx').append(m.x ? on(el(`<li><button type="button">${inner}</button></li>`), () => status(m.x)) : el(`<li><div>${inner}</div></li>`));
-  }
-  show('home', v); side();
+  v.querySelector('.people').append(on(el(`<button type="button"><i class="face new">+</i><span>New</span></button>`), () => to()));
+  v.querySelector('.tx').append(...[...all(), ...PAST].slice(0, 5).map(row)); show('home', v); glance(); side();
+}
+function glance() { for (const c of $('view').querySelectorAll('.track')) { txt(c.querySelector('small'), T.headline(c.x)[1]); drive(c.querySelector('.road'), c.x); } }
+
+// ---------- Activity ----------
+function activity() {
+  const v = el(`<section><h2 class="page-title">Activity</h2><input class="find" type="search" placeholder="Search a name" aria-label="Search a name"><div class="tabs" role="group" aria-label="Show"></div><ul class="tx"></ul><p class="hint" hidden>Nothing here.</p></section>`), q = v.querySelector('.find');
+  const kinds = { All: () => true, 'Money in': (m) => m.n > 0, 'Money out': (m) => m.n < 0, 'Not delivered': (m) => m.x && m.n < 0 && isOpen(m.x) };
+  const draw = () => { const list = [...all(), ...PAST].filter(kinds[S.kind || 'All']).filter((m) => m.name.toLowerCase().includes(q.value.trim().toLowerCase())); v.querySelector('.tx').replaceChildren(...list.map(row)); v.querySelector('.hint').hidden = list.length > 0; v.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', b.textContent === (S.kind || 'All'))); };
+  for (const k of Object.keys(kinds)) v.querySelector('.tabs').append(on(el(`<button type="button">${k}</button>`), () => { S.kind = k; draw(); }));
+  q.oninput = draw; draw(); show('activity', v);
+}
+
+// ---------- The PayOnce tab ----------
+const HELLO = { en: 'Hello Tola. If your transfer gets stuck, I will call you.', pcm: 'How far Tola. If your transfer hang, I go call you.', yo: 'Ẹ n lẹ́ Tola. Tí owó tí o fi ránṣẹ́ bá há, màá pè ọ́.' };
+function agent() {
+  const x = S.txs[0], v = el(`<section><div class="meet"><div class="orb">${I.call}</div><h2>PayOnce</h2><p></p><button class="sun wide" type="button">${I.call}<span></span></button></div><h3>It speaks your language</h3><div class="langs"></div><h3>What it decided</h3><ol class="why"></ol></section>`);
+  txt(v.querySelector('.meet p'), x ? now(x) : 'I watch every transfer. If one gets stuck, I call you, tell you where the money is and stop you paying twice.');
+  txt(v.querySelector('.meet span'), x ? `Talk about ${naira(x.amount)} to ${x.to.short}` : 'Send money first'); const b = v.querySelector('.meet button'); b.disabled = !x; on(b, () => dial(x));
+  for (const [k, name] of Object.entries(LANGS)) v.querySelector('.langs').append(on(el(`<button type="button" aria-pressed="${k === S.lang}">${I.play}${name}</button>`), () => { S.lang = k; v.querySelectorAll('.langs button').forEach((n, i) => n.setAttribute('aria-pressed', Object.keys(LANGS)[i] === k)); txt(v.querySelector('.meet p'), HELLO[k]); say(HELLO[k], k); }));
+  const list = x && !x.live ? [...x.job.log].reverse() : []; if (x && !x.live) startAt(x.start);
+  v.querySelector('.why').append(...(list.length ? list.map((l) => { const li = el('<li><time></time><span></span></li>'); txt(li.firstChild, clock(l.t)); txt(li.lastChild, fit(x, l.text)); return li; }) : [el('<li><span>Nothing yet. Every decision will be listed here with its time.</span></li>')]));
+  show('agent', v);
 }
 
 // ---------- Transfer: who, how much, check, PIN ----------
@@ -122,9 +176,17 @@ function review(p, n, why) {
     const s = el(`<div class="stop"><h2>Wait. Your first transfer is still open</h2><p>${naira(first.amount)} to ${p.name} has not finished. If you send again now, you could pay twice.</p><button class="go wide" type="button">See the first transfer</button><button class="ghost wide" type="button">${I.call}Talk to PayOnce</button></div>`);
     on(s.children[2], () => { close(); status(first); }); on(s.children[3], () => { close(); status(first); dial(first); }); return sheet(s);
   }
-  const s = el(`<div><h2 class="big">${money(n)}</h2><dl><dt>To</dt><dd>${p.name}</dd><dt>Bank</dt><dd>${p.bank}</dd><dt>Account</dt><dd>${p.no}</dd><dt>Fee</dt><dd>₦0.00</dd></dl><button class="go wide" type="button">Confirm</button></div>`);
-  on(s.lastChild, () => { const q = el('<div><h2>Enter your 4-digit PIN</h2><p class="hint">Demo: any 4 numbers. Don’t use your real PIN.</p></div>'); q.append(pad(4, () => { close(); begin(p, n, why); })); sheet(q); });
+  const s = el(`<div><h2 class="big">${money(n)}</h2><dl><dt>To</dt><dd>${p.name}</dd><dt>Bank</dt><dd>${p.bank}</dd><dt>Account</dt><dd>${p.no}</dd><dt>Fee</dt><dd>₦0.00</dd></dl></div>`);
+  s.append(slide(`Slide to send ${naira(n)}`, () => { const q = el('<div><h2>Enter your 4-digit PIN</h2><p class="hint">Demo: any 4 numbers. Don’t use your real PIN.</p></div>'); q.append(pad(4, () => { close(); begin(p, n, why); })); sheet(q); }));
   sheet(s);
+}
+function slide(label, done) {
+  const s = el(`<div class="slide" role="button" tabindex="0" aria-label="${label}. Press Enter or slide right"><span>${label}</span><i>${I.go}</i></div>`), k = s.lastChild; let from = null, far = 0, over = false;
+  const put = (d) => { far = Math.max(0, Math.min(1, d / (s.clientWidth - k.offsetWidth - 10))); s.style.setProperty('--far', far); k.style.transform = `translateX(${far * (s.clientWidth - k.offsetWidth - 10)}px)`; };
+  const win = () => { if (over) return; over = true; navigator.vibrate?.(20); s.classList.add('won'); put(1e4); setTimeout(done, 260); };
+  s.onpointerdown = (e) => { from = e.clientX; s.setPointerCapture(e.pointerId); s.classList.add('held'); }; s.onpointermove = (e) => { if (from !== null && !over) put(e.clientX - from); };
+  s.onpointerup = s.onpointercancel = () => { s.classList.remove('held'); if (from !== null && !over) far > .8 ? win() : put(0); from = null; };
+  s.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); win(); } }; return s;
 }
 function begin(p, n, why) {
   const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `PO${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
@@ -147,8 +209,10 @@ function headline(x) {
 }
 function status(x) {
   S.tx = x;
-  const v = el(`<section class="status"><div class="paper"><i class="face big"></i><span class="to"></span><strong></strong><p class="tone"></p><ol class="steps"></ol><p class="bubble"></p></div><div class="watch"></div><div class="paper left"><h3>Transaction details</h3><dl></dl></div><button class="go wide again" type="button">Transfer again</button></section>`);
-  const f = v.querySelector('.face'); txt(f, initials(x.to.name)); f.style.background = tint(x.to.name); on(v.querySelector('.again'), () => (x.live ? home() : review(x.to, x.amount, x.why)));
+  const v = el(`<section class="status"><div class="trip"><span class="to"></span><strong></strong><p class="tone"></p><p class="answer"></p></div><div class="paper"><ol class="steps"></ol><p class="bubble"></p></div><div class="watch"></div><div class="paper left"><h3>Transaction details</h3><dl></dl></div><button class="go wide again" type="button">Transfer again</button></section>`);
+  // Tap a stop to hear what that bank says right now.
+  v.querySelector('.answer').before(road(x, (i, n) => { x.asked = x.asked === i ? null : i; v.querySelectorAll(".hub").forEach((m) => m.classList.toggle('on', m === n && x.asked === i)); paint(); })); x.asked = null;
+  on(v.querySelector('.again'), () => (x.live ? home() : review(x.to, x.amount, x.why)));
   txt(v.querySelector('strong'), money(x.amount)); txt(v.querySelector('.to'), `Transfer to ${x.to.name}`);
   const rows = x.live ? [['Transaction no.', x.ref]] : [['Recipient', `${x.to.name}\n${x.to.bank} | ${x.to.no}`], ...(x.why ? [['For', x.why]] : []), ['Transaction no.', x.ref], ['Date', new Date().toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + at(x, 0)]];
   for (const [a, b] of rows) { const dd = el('<dd></dd>'); dd.textContent = b; v.querySelector('dl').append(el(`<dt>${a}</dt>`), dd); }
@@ -156,7 +220,10 @@ function status(x) {
 }
 function paint() {
   side(); const x = S.tx, v = $('view').querySelector('.status'); if (!x || !v) return;
-  const [kind, title] = headline(x); v.dataset.tone = kind; txt(v.querySelector('.tone'), title); txt(v.querySelector('.bubble'), x.live ? x.trace?.[0]?.text || 'Asking Paystack…' : T.hint(x));
+  const [kind, title] = headline(x); v.dataset.tone = kind; txt(v.querySelector('.tone'), title); drive(v.querySelector('.road'), x);
+  const f = x.live ? [null, x.trace?.[0], x.trace?.[1]][x.asked] : x.job.findings[x.asked]; txt(v.querySelector('.answer'), x.asked == null ? 'Tap a stop to ask it where the money is' : f ? `${f.where.replace('Buyer’s', 'Your').replace('Seller’s bank', x.to.bank)}: ${f.text}` : 'You opened this payment.');
+  const mood = spot(x).join(); if (x.mood && x.mood !== mood && !S.call) { if (/good/.test(mood)) chime(); else if (/bad/.test(mood)) chime(false); } x.mood = mood;
+  txt(v.querySelector('.bubble'), x.live ? x.trace?.[0]?.text || 'Asking Paystack…' : T.hint(x));
   const html = steps(x), key = JSON.stringify(html);
   if (x.drawn !== key || !v.querySelector('.steps').children.length) { x.drawn = key; v.querySelector('.steps').replaceChildren(...html.map(([c, a, when]) => { const li = el(`<li class="${c}"><b></b><time></time></li>`); txt(li.firstChild, a); txt(li.lastChild, when || ''); return li; })); }
   const ok = (x.live ? x.verdict : x.job.verdict) === 'received', w = v.querySelector('.watch'), words = x.called ? now(x) : ok ? `${x.live ? 'They' : x.to.short} can’t see it? PayOnce can check with both banks.` : 'PayOnce is following this transfer. It will call you if anything delays it.';
@@ -200,17 +267,17 @@ function incoming(x) {
 function dial(x) { if (S.call) return; x.called = true; x.said = keyOf(x); connect(S.call = { x }); }
 function connect(c) {
   quiet(); Object.assign(c, { stage: 'live', began: Date.now(), muted: false, misses: 0, turn: 0, mode: 'speaking' });
-  const v = el(`<section class="call live" aria-label="Call with PayOnce"><div class="top"><span class="time">00:00</span>${langs()}</div><div class="caller"><div class="orb">${I.call}</div><h2>PayOnce</h2><p class="mode" role="status"></p></div><div class="talk"><p class="you"></p><p class="it" aria-live="polite"></p></div><div class="chips"></div><form hidden><input maxlength="300"><button type="submit">Send</button></form><div class="pick"><button class="type" type="button"><i>${svg('<path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/>')}</i><span>Type</span></button><button class="no" type="button"><i>${I.call}</i><span>End</span></button><button class="mic" type="button"><i>${I.mic}</i><span></span></button></div></section>`);
+  const v = el(`<section class="call live" aria-label="Call with PayOnce"><div class="top"><span class="time">00:00</span>${langs()}</div><div class="caller"><div class="orb"><i></i><i></i>${I.call}</div><p class="mode" role="status"></p></div><div class="mini"></div><div class="talk"><p class="you"></p><p class="it" aria-live="polite"></p><p class="did" hidden></p></div><div class="chips"></div><form hidden><input maxlength="300"><button type="submit">Send</button></form><div class="pick"><button class="type" type="button"><i>${svg('<path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/>')}</i><span>Type</span></button><button class="no" type="button"><i>${I.call}</i><span>End</span></button><button class="mic" type="button"><i>${I.mic}</i><span></span></button></div></section>`);
   v.querySelector('select').onchange = (e) => { S.lang = e.target.value; chips(); talk(now(c.x)); };
   const form = v.querySelector('form'), box = form.firstChild;
   on(v.querySelector('.type'), () => { form.hidden = !form.hidden; if (!form.hidden) { if (c.mode === 'listening') { unlisten(); mode('idle'); } box.focus(); } });
   form.onsubmit = (e) => { e.preventDefault(); const s = box.value.trim(); box.value = ''; if (s) hear(s); };
   on(v.querySelector('.no'), hang);
   on(v.querySelector('.mic'), () => { if (c.mode === 'listening') { c.muted = true; unlisten(); return mode('idle'); } c.muted = false; c.misses = 0; hush(); c.turn++; ear(); });
-  $('over').replaceChildren(v); chips(); tickClock(c); talk(opening(c.x));
+  v.querySelector('.mini').append(road(c.x)); meter.on = (n) => v.style.setProperty('--loud', n.toFixed(2)); $('over').replaceChildren(v); chips(); tickClock(c); talk(opening(c.x));
 }
-async function tickClock(c) { while (S.call === c) { const s = Math.floor((Date.now() - c.began) / 1000), two = (n) => String(n).padStart(2, '0'); txt($('over').querySelector('.time'), `${two(Math.floor(s / 60))}:${two(s % 60)}`); await wait(500); } }
-function hang() { quiet(); hush(); unlisten(); S.call = null; $('over').replaceChildren(); if (S.screen === 'status') paint(); else if (S.screen === 'home') home(); }
+async function tickClock(c) { while (S.call === c) { const s = Math.floor((Date.now() - c.began) / 1000), two = (n) => String(n).padStart(2, '0'); txt($('over').querySelector('.time'), `${two(Math.floor(s / 60))}:${two(s % 60)}`); const r = $('over').querySelector('.road'); if (r) drive(r, c.x); await wait(500); } }
+function hang() { quiet(); hush(); unlisten(); S.call = null; $('over').replaceChildren(); if (S.screen === 'status') paint(); else if (S.screen === 'home') home(); else if (S.screen === 'agent') agent(); }
 function mode(m, words) {
   const c = S.call, v = $('over').querySelector('.live'); if (!c || !v) return; c.mode = m; v.dataset.mode = m;
   txt(v.querySelector('.mode'), words || { speaking: 'Speaking', listening: A().hearing, thinking: 'Checking the banks…', idle: 'Tap Talk to speak' }[m]);
@@ -223,7 +290,7 @@ function chips() {
 }
 async function talk(text) {
   const c = S.call; if (c?.stage !== 'live') return; unlisten(); const mine = ++c.turn; c.news = false;
-  const it = $('over').querySelector('.it'); txt(it, text); it.parentNode.scrollTop = 0; mode('speaking'); chips();
+  const it = $('over').querySelector('.it'); it.replaceChildren(...text.split(' ').flatMap((w, i) => { const n = txt(el('<span></span>'), w); n.style.animationDelay = `${i * .26}s`; return [n, ' ']; })); it.parentNode.scrollTop = 0; mode('speaking'); chips();
   const r = await say(text, S.lang); if (S.call !== c || c.turn !== mine || r === 'cut') return;
   if (c.news) return talk(now(c.x)); ear();
 }
@@ -247,6 +314,7 @@ async function hear(text) {
   // No server: simple rules still do the right thing.
   const got = r || (x.job.state === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|send|oya|b[eẹ])/i.test(text) ? { wants: 'yes' } : wantsByRules(x.to.bank === 'OPay' ? T.swap(text) : text));
   T.tell(x, got, text, r?.source === 'rules' || !r ? 'rules' : 'ai'); x.said = keyOf(x); paint();
+  const did = $('over').querySelector('.did'), done = { switch: `Will use ${alt(x)} if the first money comes back`, keep: 'Leaving it. Still watching', stop: 'Nothing else will be sent', reverse: 'Return request sent to the bank', yes: `Sending to ${alt(x)}` }[got.wants]; did.hidden = !done; if (done) txt(did, done);
   const reply = r?.reply || (got.wants === 'unclear' ? A().unclear : now(x));
   x.heard.push({ who: 'me', text }, { who: 'it', text: reply }); x.heard = x.heard.slice(-10); talk(reply);
 }
@@ -254,7 +322,7 @@ async function hear(text) {
 // ---------- Time passing. The demo runs faster than life, and slower during a call ----------
 function advance(by) {
   for (const x of S.txs) if (!x.live && x.t < CLOSES) { T.move(x, Math.min(CLOSES, x.t + by)); notice(x); }
-  if (S.screen === 'status') paint(); else if (S.screen === 'home' && S.txs.length) { const k = JSON.stringify(all().map((m) => [m.n, isOpen(m.x)])); if (k !== S.homeKey) { S.homeKey = k; home(); } } else side();
+  if (S.screen === 'status') paint(); else if (S.screen === 'home' && S.txs.length) { const k = JSON.stringify(all().map((m) => [m.n, isOpen(m.x)])); if (k !== S.homeKey) { S.homeKey = k; home(); } else { glance(); side(); } } else side();
 }
 setInterval(() => { if (S.txs.some((x) => !x.live && x.t < CLOSES) && S.call?.stage !== 'ring') advance(S.call ? 4 : S.txs[0].t < T.STUCK_AFTER ? 5 : 10); }, 1000);
 
@@ -292,7 +360,7 @@ function side() {
 }
 function picks() {
   const list = Object.entries(TRANSFERS).map(([k, x]) => [k, x.name]); if (has.paystack) list.push(['paystack', 'Real Paystack test payment']);
-  $('picks').replaceChildren(...list.map(([k, n]) => { const b = on(el('<button type="button"></button>'), () => { S.pick = k; if (S.call) hang(); S.txs = []; S.tx = null; $('toast').replaceChildren(); close(); $('side').classList.remove('open'); S.screen === 'login' ? side() : home(); }); b.dataset.k = k; return txt(b, n); }));
+  $('picks').replaceChildren(...list.map(([k, n]) => { const b = on(el('<button type="button"></button>'), () => { S.pick = k; if (S.call) hang(); S.txs = []; S.tx = null; shown = START; $('toast').replaceChildren(); close(); $('side').classList.remove('open'); S.screen === 'login' ? side() : home(); }); b.dataset.k = k; return txt(b, n); }));
 }
 on($('skip'), () => { for (let i = 0; i < 6; i++) advance(10); }); on($('shut'), () => $('side').classList.remove('open'));
 

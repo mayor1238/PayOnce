@@ -37,7 +37,7 @@ export const CHECKS = {
     if (tr.down) return ans('Seller’s bank', 'No answer. The service timed out.', []);
     const asOf = Math.floor(t / REFRESH) * REFRESH;
     if (tr.credited <= asOf) return ans('Seller’s bank', `Credited at ${clock(tr.credited)}.`, [st('started', tr.credited, t)]);
-    return ans('Seller’s bank', `Nothing listed, but the list was last updated at ${clock(asOf)}. Not proof.`, []);
+    return ans('Seller’s bank', `Not on their list yet. But the list is from ${clock(asOf)}, so this does not prove it failed.`, []);
   },
 };
 const st = (status, occurredAt, receivedAt) => ({ type: 'status', runId: ID, status, occurredAt, receivedAt });
