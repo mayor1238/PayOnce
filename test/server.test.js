@@ -39,6 +39,6 @@ test('speaking retries without a language the service refuses', async () => {
 test('bad input is refused and private files stay private', async () => {
   assert.equal((await post('/api/agent', { text: 'x', scenario: '__proto__', t: 1 })).status, 400);
   assert.equal((await post('/api/agent', { text: '', scenario: 'late', t: 1 })).status, 400);
-  for (const p of ['/', '/brief/']) assert.equal((await fetch(base + p)).status, 200);
+  for (const p of ['/', '/brief/', '/lab/']) assert.equal((await fetch(base + p)).status, 200);
   for (const p of ['/..%2fserver.js', '/%2e%2e/package.json', '/.env', '/%']) assert.ok((await fetch(base + p)).status >= 400);
 });

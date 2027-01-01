@@ -6,6 +6,12 @@ PayOnce is a voice agent that finds out where a hanging transfer is before anyon
 
 Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Problem 01: *Did the press start?*
 
+## Using it
+
+No typing and no reading needed. Pick a language, tap a picture ("I sent money" or "I'm waiting for money") or just speak, and confirm the payment. The answer fills the screen with one symbol and is read aloud. Tap "Tell me when it changes" and PayOnce keeps checking and speaks up when there is news.
+
+`/lab/` shows judges what happens behind the scenes. "Demo controls" under the app changes what is really happening to the money.
+
 ## The problem
 
 The brief asks: you acted once, got no reply, and cannot afford to do it twice. What now? In the brief it is a print order. In Nigeria it happens at shop counters: a debit alert arrives, the seller gets nothing, and a queue builds up. Pay again and you may pay twice. Walk away and you may have paid for nothing.
@@ -51,7 +57,7 @@ npm test
 npm run bench
 ```
 
-Copy the names in `.env.example` into your host's settings to turn on AI and voice. Without keys it still works with typed messages and built-in rules. `render.yaml` deploys it on Render.
+Copy the names in `.env.example` into your host's settings to turn on AI and voice. Without keys it still works with taps and built-in rules, and the phone's own voice reads English and Pidgin. `render.yaml` deploys it on Render.
 
 ## Limits
 
