@@ -10,8 +10,9 @@ export async function askServer(body, fallback) {
 }
 
 // ---------- Speaking ----------
+export const voice = { on: () => {} }; // told true while speaking, false when quiet
 const player = new Audio(), made = new Map(); let turn = 0;
-export function hush() { turn++; player.pause(); globalThis.speechSynthesis?.cancel(); }
+export function hush() { turn++; player.pause(); globalThis.speechSynthesis?.cancel(); voice.on(false); }
 // Phones only allow sound that starts from a tap, so wake the player on the first one.
 addEventListener('pointerdown', () => { player.muted = true; player.play().catch(() => {}).finally(() => { player.muted = false; }); }, { once: true });
 export async function say(text, lang) {
@@ -20,11 +21,11 @@ export async function say(text, lang) {
     const key = `${lang}|${text}`;
     if (!made.has(key)) { const r = await post('speak', { text, lang }); if (!r.ok) throw 0; made.set(key, URL.createObjectURL(await r.blob())); }
     if (mine !== turn) return true;
-    player.src = made.get(key); await player.play(); return true;
+    player.onended = () => voice.on(false); player.src = made.get(key); await player.play(); voice.on(true); return true;
   } catch { if (mine !== turn) return true; }
   // The phone's own voice reads English and roughly manages Pidgin. It would mangle Yoruba.
   if (!globalThis.speechSynthesis || lang === 'yo') return false;
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = .9; speechSynthesis.speak(u); return true;
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = .9; u.onstart = () => mine === turn && voice.on(true); u.onend = () => mine === turn && voice.on(false); speechSynthesis.speak(u); return true;
 }
 
 // ---------- Listening ----------
