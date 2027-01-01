@@ -4,7 +4,9 @@ import { assess, isDead } from './ledger.js';
 
 export const AMOUNT = 15000, LAST = 600, ID = 'P1';
 const pad = (n) => String(n).padStart(2, '0');
-export const clock = (t) => { const s = 14 * 3600 + 300 + t; return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+export const BASE = 14 * 3600 + 300; let start = BASE;
+export const startAt = (s) => { start = s; }; // the app sets this to the moment of the demo
+export const clock = (t) => { const s = start + t; return `${pad(Math.floor(s / 3600) % 24)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
 export const naira = (n) => `₦${n.toLocaleString('en-NG')}`;
 
 // Hidden truth. `credited`, `rejected` and `reversed` are the moments each thing really happens.

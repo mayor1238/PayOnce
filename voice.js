@@ -1,4 +1,4 @@
-// Shared by both screens: talking to the server, speaking and listening.
+// Talking to the server, speaking and listening.
 export const api = (path) => new URL(`api/${path}`, import.meta.url);
 export const post = (path, body) => fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 let spitch = false;
@@ -8,50 +8,83 @@ export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { sp
 export async function askServer(body, fallback) {
   try { const r = await post('agent', body); if (!r.ok) throw 0; return await r.json(); } catch { return fallback(body); }
 }
+const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext; let ctx;
+const sound = () => { try { ctx ||= new Ctx(); ctx.resume(); return ctx; } catch { return null; } };
 
 // ---------- Speaking ----------
-export const voice = { on: () => {} }; // told true while speaking, false when quiet
-const player = new Audio(), made = new Map(); let turn = 0;
-export function hush() { turn++; player.pause(); globalThis.speechSynthesis?.cancel(); voice.on(false); }
-// Phones only allow sound that starts from a tap, so wake the player on the first one.
-addEventListener('pointerdown', () => { player.muted = true; player.play().catch(() => {}).finally(() => { player.muted = false; }); }, { once: true });
+const player = new Audio(), made = new Map(); let turn = 0, done = () => {};
+export function hush() { turn++; player.pause(); globalThis.speechSynthesis?.cancel(); done('cut'); }
+// Phones only allow sound that starts from a tap, so wake everything on the first one.
+addEventListener('pointerdown', () => { sound(); player.muted = true; player.play().catch(() => {}).finally(() => { player.muted = false; }); }, { once: true });
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Settles when the sentence is over: 'ended', 'cut' (something else took over) or 'silent' (no voice; shown long enough to read).
 export async function say(text, lang) {
-  hush(); const mine = turn;
+  hush(); const mine = turn, longest = 4000 + text.length * 130;
+  const play = (start) => new Promise((ok) => { done = ok; setTimeout(() => ok('ended'), longest); start(ok); });
   if (spitch) try {
     const key = `${lang}|${text}`;
     if (!made.has(key)) { const r = await post('speak', { text, lang }); if (!r.ok) throw 0; made.set(key, URL.createObjectURL(await r.blob())); }
-    if (mine !== turn) return true;
-    player.onended = () => voice.on(false); player.src = made.get(key); await player.play(); voice.on(true); return true;
-  } catch { if (mine !== turn) return true; }
+    if (mine !== turn) return 'cut';
+    player.src = made.get(key); await player.play(); if (mine !== turn) return 'cut';
+    return await play((ok) => { player.onended = () => ok('ended'); });
+  } catch { if (mine !== turn) return 'cut'; }
   // The phone's own voice reads English and roughly manages Pidgin. It would mangle Yoruba.
-  if (!globalThis.speechSynthesis || lang === 'yo') return false;
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = .9; u.onstart = () => mine === turn && voice.on(true); u.onend = () => mine === turn && voice.on(false); speechSynthesis.speak(u); return true;
+  if (globalThis.speechSynthesis && lang !== 'yo') {
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'en-NG'; u.rate = .95;
+    const r = await play((ok) => { u.onend = () => ok('ended'); u.onerror = () => ok('silent'); speechSynthesis.speak(u); });
+    if (r !== 'silent' || mine !== turn) return mine === turn ? r : 'cut';
+  }
+  await pause(Math.min(8000, 1200 + text.length * 45));
+  return mine === turn ? 'silent' : 'cut';
 }
 
-// ---------- Listening ----------
-let rec = null;
-// Calls back with: on(), off(), heard(text), fail(reason) where reason is blocked | missed | none
-export async function listen(lang, cb) {
-  if (rec) { rec.stop(); return; }
-  hush();
-  const Native = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-  if (!spitch && Native) {
-    const r = new Native(); let got = ''; r.lang = 'en-NG'; rec = r;
-    let bad = 'missed';
-    r.onresult = (e) => { got = e.results[0][0].transcript; };
-    r.onerror = (e) => { bad = e.error === 'not-allowed' ? 'blocked' : 'missed'; };
-    r.onend = () => { rec = null; cb.off(); got ? cb.heard(got) : cb.fail(bad); };
-    try { r.start(); cb.on(); } catch { rec = null; cb.fail('none'); }
-    return;
-  }
-  if (!spitch || !navigator.mediaDevices || !globalThis.MediaRecorder) return cb.fail('none');
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return cb.fail('blocked'); }
-  const bits = [], m = rec = new MediaRecorder(stream), stop = setTimeout(() => m.state === 'recording' && m.stop(), 20000);
-  m.ondataavailable = (e) => bits.push(e.data);
-  m.onstop = async () => {
-    clearTimeout(stop); rec = null; stream.getTracks().forEach((t) => t.stop()); cb.off();
-    const type = m.mimeType || 'audio/webm';
-    try { const r = await fetch(`${api('listen')}?lang=${lang || ''}`, { method: 'POST', headers: { 'content-type': type }, body: new Blob(bits, { type }) }); const j = await r.json(); r.ok && j.text ? cb.heard(j.text) : cb.fail('missed'); } catch { cb.fail('missed'); }
+// ---------- Ringing ----------
+let bell = null;
+export function ring() {
+  quiet(); const beat = () => {
+    navigator.vibrate?.([400, 200, 400]); const c = sound(); if (!c) return;
+    for (const [at, f] of [[0, 660], [.18, 880], [.36, 660], [.54, 880]]) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.16, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .17); o.connect(g).connect(c.destination); o.start(t); o.stop(t + .18); }
   };
-  m.start(); cb.on();
+  beat(); bell = setInterval(beat, 2000);
+}
+export function quiet() { clearInterval(bell); bell = null; navigator.vibrate?.(0); }
+
+// ---------- Listening ----------
+let stopRec = null;
+export function unlisten() { const s = stopRec; stopRec = null; s?.(); }
+// Listens for one thing said, and stops by itself when the person goes quiet.
+// Settles with { text } or { fail: 'missed' | 'blocked' | 'cut' }.
+export function listen(lang) {
+  unlisten();
+  const Native = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+  if (!spitch) return Native ? native(Native) : Promise.resolve({ fail: 'blocked' });
+  return navigator.mediaDevices && globalThis.MediaRecorder ? record(lang) : Promise.resolve({ fail: 'blocked' });
+}
+const native = (Native) => new Promise((ok) => {
+  const r = new Native(); let out = { fail: 'missed' }; r.lang = 'en-NG';
+  const mine = stopRec = () => { ok({ fail: 'cut' }); r.abort(); };
+  r.onresult = (e) => { out = { text: e.results[0][0].transcript }; };
+  r.onerror = (e) => { if (/not-allowed|service|audio-capture/.test(e.error)) out = { fail: 'blocked' }; };
+  r.onend = () => { if (stopRec === mine) stopRec = null; ok(out); };
+  try { r.start(); } catch { ok({ fail: 'blocked' }); }
+});
+async function record(lang) {
+  let cut = false; const mine = stopRec = () => { cut = true; rec?.state === 'recording' && rec.stop(); }; let rec, stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return { fail: cut ? 'cut' : 'blocked' }; }
+  const end = () => stream.getTracks().forEach((t) => t.stop());
+  if (cut) { end(); return { fail: 'cut' }; }
+  const bits = []; let spoke = false; rec = new MediaRecorder(stream); rec.ondataavailable = (e) => bits.push(e.data);
+  const c = sound(), a = c?.createAnalyser(), src = c?.createMediaStreamSource(stream), began = Date.now(); let last = began, floor = 1; src?.connect(a);
+  const buf = a && new Float32Array(a.fftSize);
+  const watch = setInterval(() => {
+    const at = Date.now(); let v = 1;
+    if (a) { a.getFloatTimeDomainData(buf); v = Math.sqrt(buf.reduce((n, x) => n + x * x, 0) / buf.length); }
+    floor = Math.min(floor, Math.max(v, .002)); if (v > Math.max(.012, floor * 3)) { spoke = true; last = at; }
+    if ((spoke && at - last > 1300) || (!spoke && at - began > 7000) || at - began > 20000) rec.state === 'recording' && rec.stop();
+  }, 100);
+  await new Promise((ok) => { rec.onstop = ok; rec.start(); });
+  clearInterval(watch); src?.disconnect(); end(); if (stopRec === mine) stopRec = null;
+  if (cut) return { fail: 'cut' }; if (!spoke) return { fail: 'missed' };
+  const type = rec.mimeType || 'audio/webm';
+  try { const r = await fetch(`${api('listen')}?lang=${lang || ''}`, { method: 'POST', headers: { 'content-type': type }, body: new Blob(bits, { type }) }); const j = await r.json(); return r.ok && j.text ? { text: j.text } : { fail: 'missed' }; } catch { return { fail: 'missed' }; }
 }
