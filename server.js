@@ -10,7 +10,8 @@ import { TRANSFERS, LAST } from './public/engine/payments.js';
 import { LANGS } from './public/engine/words.js';
 import { PAY } from './public/engine/errand.js';
 import { replay } from './public/engine/talk.js';
-import { converse, okLang } from './brain.js';
+import { converse, conversePrint, okLang } from './brain.js';
+import * as P from './public/engine/printjob.js';
 import { live } from './live.js';
 import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 
@@ -85,6 +86,14 @@ const home = (req) => env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://${req
 
 // The built-in demo keeps its own transfer, so it sends what was said and when, and the server works it out again.
 const GOOD = ['switch', 'keep', 'stop', 'reverse', 'yes'];
+async function talkPrint({ text, lang, history, model, price, t, told, first, case: c }) {
+  if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(P.PRINTS, c) || !Number.isFinite(t) || !(price > 0)) return [400, { error: 'Bad request.' }];
+  const upTo = (n) => Math.max(0, Math.min(600, Math.round(Number(n) || 0)));
+  const x = P.replay({ model: String(model || 'part').replace(/[<>\n\r"]/g, ' ').slice(0, 40), price, case: c, start: 50700, t: upTo(t), told: (Array.isArray(told) ? told : []).slice(-20).filter((m) => GOOD.includes(m?.wants)).map((m) => ({ t: Math.min(upTo(m.t), upTo(t)), wants: m.wants, askFirst: m.askFirst === true })) });
+  const hue = { first: first === 'red' ? 'red' : 'white' }, heard = (Array.isArray(history) ? history : []).slice(-10).map((m) => ({ who: m?.who, text: P.flip(hue, String(m?.text || '')) }));
+  const out = await conversePrint(x, { text: P.flip(hue, text.slice(0, 400)), lang: okLang(lang), history: heard }, AI ? chatJSON : null); out.reply = P.flip(hue, out.reply);
+  return [200, { ...out, ...(out.reply && VOICE === 'yarngpt' && { sound: startSound(out.reply) }) }];
+}
 async function talkTo({ text, lang, history, to, amount, scenario, t, told }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t) || !(amount > 0) || !to?.name || !to.bank || !to.short) return [400, { error: 'Bad request.' }];
   const cap = (s) => String(s).replace(/[<>\n\r]/g, ' ').slice(0, 60), upTo = (n) => Math.max(0, Math.min(LAST, Math.round(Number(n) || 0)));
@@ -249,7 +258,7 @@ export const server = http.createServer(async (req, res) => {
     if (limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
     try {
       if (path === '/api/listen') return json(...(await listen(await read(req, 4e6), String(req.headers['content-type'] || ''), url.searchParams.get('lang'))));
-      const fn = { '/api/agent': agent, '/api/talk': talkTo, '/api/voice': async ({ text }) => (VOICE !== 'yarngpt' ? [503, { error: 'Voice is not set up.' }] : typeof text !== 'string' || !text.trim() || text.length > 500 ? [400, { error: 'Bad request.' }] : [200, { sound: startSound(text) }]), '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
+      const fn = { '/api/agent': agent, '/api/talk': (b) => (b.print ? talkPrint(b) : talkTo(b)), '/api/voice': async ({ text }) => (VOICE !== 'yarngpt' ? [503, { error: 'Voice is not set up.' }] : typeof text !== 'string' || !text.trim() || text.length > 500 ? [400, { error: 'Bad request.' }] : [200, { sound: startSound(text) }]), '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
         '/api/pay': async () => needTest() || [200, await start(`${home(req).replace(/\/$/, '')}/`)],
         '/api/refund': async ({ reference }) => needTest() || (ours(reference) ? [200, { status: (await refund(reference)).status }] : [400, { error: 'Unknown payment.' }]) }[path];
       if (!fn) return json(404, { error: 'Not found' });

@@ -1,12 +1,26 @@
 # PayOnce
 
-**You've been debited. The seller sees nothing. Do you send it again?**
+**An AI agent that checks what it already did before it acts again.**
 
-PayOnce is a voice agent that finds out where a hanging transfer is before anyone pays twice. Ask it in English, Pidgin or Yoruba. It checks the buyer's bank, the payment switch and the seller's bank, then tells the buyer or the seller what is safe to do.
+It orders a print or sends money, and the connection drops. Then the person changes their mind. PayOnce works out what its first action did before it does anything else, so nobody pays or prints twice. It calls you, explains in English, Pidgin or Yorùbá, and listens.
+
+- **Try it:** https://payonce-kb4c.onrender.com
+- **See the proof:** https://payonce-kb4c.onrender.com/proof.html runs the brief's test and 3,000 random orders in your browser, and answers each question in the brief.
 
 Built by Mayowa Titilola, Oriaku David and Odiwe Emeka for HackOrbit 2027, Problem 01: *Did the press start?*
 
-## Using it
+## The print shop
+
+Open "3D print". Choose a part or upload an STL file, check its size and pay once. The order goes out and the printer goes quiet. PayOnce calls. Say "Change it to red if white hasn't started", then watch the workshop.
+
+| The printer says | You ask for red | You cancel |
+| --- | --- | --- |
+| Started | White is kept. Nothing else ordered | Too late. Nothing else ordered |
+| Waiting | White is cancelled, confirmed, then red is ordered | Cancelled, money back |
+| Not started | Red is ordered straight away | Money back |
+| Nothing | No second order. It says what is not known | No second order |
+
+## The bank transfer
 
 The demo is a made-up bank app called PayOnce, with the voice agent built in.
 

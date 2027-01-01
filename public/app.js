@@ -4,6 +4,8 @@ import { AMOUNT, TRANSFERS, clock, naira, startAt } from './engine/payments.js';
 import { wantsByRules } from './engine/agent.js';
 import { CLOSES } from './engine/errand.js';
 import * as T from './engine/talk.js';
+import * as P from './engine/printjob.js';
+import { printShop } from './print.js';
 import { AGENT, ERRAND, LANGS, SAY } from './engine/words.js';
 import { chime, has, hush, gotSound, listen, meter, post, prepare, quiet, ready, ring, say, talkTo, unlisten } from './voice.js';
 
@@ -14,6 +16,7 @@ const txt = (node, s) => { if (node.textContent !== s) node.textContent = s; ret
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const svg = (d, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
+  cube: svg('<path d="m12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>'),
   home: svg('<path d="m4 11 8-7 8 7v9h-5v-6H9v6H4z"/>'), list: svg('<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>'), link: svg('<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'), go: svg('<path d="m9 5 7 7-7 7"/>', 2.5), play: svg('<path d="M8 5v14l11-7z"/>'),
   back: svg('<path d="m15 5-7 7 7 7"/>', 2.5), del: svg('<path d="M9 6h11v12H9l-6-6zM12 10l4 4m0-4-4 4"/>'), out: svg('<path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9"/>'),
   eye: svg('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'), send: svg('<path d="M7 17 17 7M8 7h9v9"/>', 2.5),
@@ -31,25 +34,30 @@ const initials = (s) => s.split(' ').slice(0, 2).map((w) => w[0]).join('');
 const tint = (s) => ['#d9efe4', '#ffe9ae', '#dbe6ff', '#ffdcd2'][s.length % 4];
 const face = (p) => `<i class="face" style="background:${tint(p.name)}">${initials(p.name)}</i>`;
 
-const S = { pick: 'stuck', lang: 'en', screen: 'login', txs: [], tx: null, call: null, hide: false };
+const S = { pick: 'stuck', lang: 'en', screen: 'login', txs: [], jobs: [], latest: null, pickPrint: 'queued', tx: null, call: null, hide: false };
 const A = () => AGENT[S.lang];
 
 const { alt, at, fit } = T;
 
 // ---------- Money on the account ----------
-const moves = (x) => (x.live ? [] : [
+const moves = (x) => (x.live ? [] : x.print ? [
+  { name: `3D print: ${x.model}`, note: P.isOpen(x) ? 'Not confirmed' : P.shipped(x) ? 'Shipped' : 'Paid once', n: -x.price, x },
+  ...(P.refunded(x) ? [{ name: 'Print refund', note: x.model, n: x.price, x }] : []),
+] : [
   { name: x.to.name, note: `Transfer, ${at(x, 0).slice(0, 5)}`, n: -x.amount, x },
   ...(x.job.findings.some((f) => f.refunded) ? [{ name: 'Refund', note: `From ${x.to.short}’s bank`, n: x.amount, x }] : []),
   ...(x.job.runs.length > 1 ? [{ name: x.to.name, note: `${alt(x)}, sent by PayOnce as you asked`, n: -x.amount, x }] : []),
 ]);
-const all = () => S.txs.flatMap((x) => moves(x).reverse());
+const every = () => [...S.txs, ...S.jobs].sort((a, b) => (b.at || 0) - (a.at || 0));
+const all = () => every().flatMap((x) => moves(x).reverse());
 const balance = () => START + all().reduce((n, m) => n + m.n, 0);
-const isOpen = (x) => !x.live && T.isOpen(x);
-const TABS = [['home', 'Home', 'home', () => home()], ['activity', 'Activity', 'list', () => activity()], ['agent', 'PayOnce', 'call', () => agent()]];
+const isOpen = (x) => !x.live && (x.print ? P.isOpen(x) : T.isOpen(x));
+const look = (x) => (x.print ? shop3d.order(x) : status(x));
+const TABS = [['home', 'Home', 'home', () => home()], ['shop', '3D print', 'cube', () => shop3d.shop()], ['activity', 'Activity', 'list', () => activity()], ['agent', 'PayOnce', 'call', () => agent()]];
 function show(name, ...nodes) {
   const fresh = name !== S.screen; S.screen = name; const v = $('view'), y = v.scrollTop; v.className = name + (fresh ? ' enter' : ''); v.replaceChildren(...nodes); v.scrollTop = fresh ? 0 : y;
   $('nav').hidden = !TABS.some(([k]) => k === name);
-  $('nav').replaceChildren(...TABS.map(([k, label, icon, fn]) => { const b = on(el(`<button type="button" ${k === name ? 'aria-current="page"' : ''}>${I[icon]}<span>${label}</span></button>`), fn); if (k === 'home' && S.txs.some(isOpen)) b.classList.add('dot'); return b; }));
+  $('nav').replaceChildren(...TABS.map(([k, label, icon, fn]) => { const b = on(el(`<button type="button" ${k === name ? 'aria-current="page"' : ''}>${I[icon]}<span>${label}</span></button>`), fn); if (k === 'home' && every().some(isOpen)) b.classList.add('dot'); return b; }));
 }
 const bar = (title, back) => { const b = el(`<header class="bar"><button type="button" aria-label="Back">${I.back}</button><h2></h2></header>`); txt(b.lastChild, title); on(b.firstChild, back); return b; };
 
@@ -100,8 +108,8 @@ function drive(r, x) {
 // ---------- Home ----------
 const PAST = [{ name: 'Salary', note: 'Yesterday', n: 60000 }, { name: 'Electricity', note: 'Tuesday', n: -5000 }, { name: 'Airtime', note: 'Monday', n: -1000 }];
 function row(m) {
-  const wait = m.x && m.n < 0 && isOpen(m.x), inner = `<i class="dir ${m.n > 0 ? 'plus' : ''}">${I.send}</i><span>${m.name}<small>${wait ? '<em>Not yet delivered</em>' : m.note}</small></span><b class="${m.n > 0 ? 'plus' : ''}">${m.n > 0 ? '+' : '−'}${money(Math.abs(m.n))}</b>`;
-  return m.x ? on(el(`<li><button type="button">${inner}</button></li>`), () => status(m.x)) : el(`<li><div>${inner}</div></li>`);
+  const wait = m.x && m.n < 0 && isOpen(m.x), inner = `<i class="dir ${m.n > 0 ? 'plus' : ''}">${I.send}</i><span>${m.name}<small>${wait ? `<em>${m.x.print ? 'Not confirmed' : 'Not yet delivered'}</em>` : m.note}</small></span><b class="${m.n > 0 ? 'plus' : ''}">${m.n > 0 ? '+' : '−'}${money(Math.abs(m.n))}</b>`;
+  return m.x ? on(el(`<li><button type="button">${inner}</button></li>`), () => look(m.x)) : el(`<li><div>${inner}</div></li>`);
 }
 let shown = START;
 function roll(node) { // the balance counts to its new value
@@ -112,16 +120,18 @@ function home() {
   typed = null;
   const v = el(`<section><header class="hello"><i class="face" style="background:#ffe9ae">${initials(ME)}</i><div>Good day,<b>Tola</b></div><button class="demo" type="button">Demo</button><button class="icon" type="button" aria-label="Sign out">${I.out}</button></header>
     <div class="card"><p>Available balance <button type="button" aria-label="Show or hide balance">${I.eye}</button></p><strong></strong><button class="cta" type="button">${I.send}Transfer money</button></div>
-    <div class="live"></div><h3>Send to</h3><div class="people"></div><h3>Recent</h3><ul class="tx"></ul></section>`);
+    <div class="live"></div><button class="promo" type="button"><i>${I.cube}</i><span><b>3D print shop</b><small>Upload, pay once, watch it print</small></span>${I.go}</button><h3>Send to</h3><div class="people"></div><h3>Recent</h3><ul class="tx"></ul></section>`);
   on(v.querySelector('.demo'), () => { $('side').classList.add('open'); scrollTo(0, 0); }); on(v.querySelector('.icon'), login);
   const amt = v.querySelector('.card strong'); roll(amt); on(v.querySelector('.card p button'), () => { S.hide = !S.hide; roll(amt); });
   on(v.querySelector('.cta'), () => to());
+  on(v.querySelector('.promo'), () => shop3d.shop());
+  for (const x of S.jobs.filter((j) => !P.shipped(j) && !P.refunded(j))) { const c = on(el('<button class="track" type="button"><span class="who2"><b></b><small></small></span></button>'), () => look(x)); txt(c.querySelector('b'), `3D print: ${x.model}`); c.append(shop3d.strip(x)); c.x = x; v.querySelector('.live').append(c); }
   for (const x of S.txs.filter(isOpen)) { const c = on(el(`<button class="track" type="button"><span class="who2"><b></b><small></small></span></button>`), () => status(x)); txt(c.querySelector('b'), `${naira(x.amount)} to ${x.to.short}`); c.append(road(x)); c.x = x; v.querySelector('.live').append(c); }
   for (const p of PEOPLE) v.querySelector('.people').append(on(el(`<button type="button">${face(p)}<span>${p.short}</span></button>`), () => to(p)));
   v.querySelector('.people').append(on(el(`<button type="button"><i class="face new">+</i><span>New</span></button>`), () => to()));
   v.querySelector('.tx').append(...[...all(), ...PAST].slice(0, 5).map(row)); show('home', v); glance(); side();
 }
-function glance() { for (const c of $('view').querySelectorAll('.track')) { txt(c.querySelector('small'), T.headline(c.x)[1]); drive(c.querySelector('.road'), c.x); } }
+function glance() { for (const c of $('view').querySelectorAll('.track')) { if (c.x.print) { shop3d.dress(c.querySelector('.strip'), c.x); continue; } txt(c.querySelector('small'), T.headline(c.x)[1]); drive(c.querySelector('.road'), c.x); } }
 
 // ---------- Activity ----------
 function activity() {
@@ -135,12 +145,12 @@ function activity() {
 // ---------- The PayOnce tab ----------
 const HELLO = { en: 'Hello Tola. If your transfer gets stuck, I will call you.', pcm: 'How far Tola. If your transfer hang, I go call you.', yo: 'Ẹ n lẹ́ Tola. Tí owó tí o fi ránṣẹ́ bá há, màá pè ọ́.' };
 function agent() {
-  const x = S.txs[0], v = el(`<section><div class="meet"><div class="orb">${I.call}</div><h2>PayOnce</h2><p></p><button class="sun wide" type="button">${I.call}<span></span></button></div><h3>It speaks your language</h3><div class="langs"></div><h3>What it decided</h3><ol class="why"></ol></section>`);
-  txt(v.querySelector('.meet p'), x ? now(x) : 'I watch every transfer. If one gets stuck, I call you, tell you where the money is and stop you paying twice.');
-  txt(v.querySelector('.meet span'), x ? `Talk about ${naira(x.amount)} to ${x.to.short}` : 'Send money first'); const b = v.querySelector('.meet button'); b.disabled = !x; on(b, () => dial(x));
+  const x = every()[0], v = el(`<section><div class="meet"><div class="orb">${I.call}</div><h2>PayOnce</h2><p></p><button class="sun wide" type="button">${I.call}<span></span></button></div><h3>It speaks your language</h3><div class="langs"></div><h3>What it decided</h3><ol class="why"></ol></section>`);
+  txt(v.querySelector('.meet p'), x ? now(x) : 'I watch your orders and transfers. If one goes quiet, I call you, tell you what is known and stop you paying twice.');
+  txt(v.querySelector('.meet span'), x ? x.print ? `Talk about your ${x.model}` : `Talk about ${naira(x.amount)} to ${x.to.short}` : 'Order or send first'); const b = v.querySelector('.meet button'); b.disabled = !x; on(b, () => dial(x));
   for (const [k, name] of Object.entries(LANGS)) v.querySelector('.langs').append(on(el(`<button type="button" aria-pressed="${k === S.lang}">${I.play}${name}</button>`), () => { S.lang = k; v.querySelectorAll('.langs button').forEach((n, i) => n.setAttribute('aria-pressed', Object.keys(LANGS)[i] === k)); txt(v.querySelector('.meet p'), HELLO[k]); say(HELLO[k], k); }));
   const list = x && !x.live ? [...x.job.log].reverse() : []; if (x && !x.live) startAt(x.start);
-  v.querySelector('.why').append(...(list.length ? list.map((l) => { const li = el('<li><time></time><span></span></li>'); txt(li.firstChild, clock(l.t)); txt(li.lastChild, fit(x, l.text)); return li; }) : [el('<li><span>Nothing yet. Every decision will be listed here with its time.</span></li>')]));
+  v.querySelector('.why').append(...(list.length ? list.map((l) => { const li = el('<li><time></time><span></span></li>'); txt(li.firstChild, clock(l.t)); txt(li.lastChild, x.print ? P.flip(x, l.text) : fit(x, l.text)); return li; }) : [el('<li><span>Nothing yet. Every decision will be listed here with its time.</span></li>')]));
   show('agent', v);
 }
 
@@ -189,7 +199,7 @@ function slide(label, done) {
   s.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); win(); } }; return s;
 }
 function begin(p, n, why) {
-  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `PO${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [] };
+  const d = new Date(), x = { to: p, amount: n, why, scenario: S.pick, t: 0, start: d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(), ref: `PO${Date.now().toString().slice(-10)}`, called: false, said: '', heard: [], at: Date.now() };
   T.begin(x); S.txs.unshift(x); status(x);
   if (!['ok', 'late'].includes(x.scenario)) { prepare(opening(x), S.lang); prepare(WAIT[S.lang], S.lang); } // the greeting is ready before the phone rings
 }
@@ -232,15 +242,15 @@ function paint() {
 }
 
 // ---------- What PayOnce knows, in one breath ----------
-const now = (x) => (x.live ? SAY[S.lang][x.verdict || 'unknown'].buyer : T.now(x, S.lang));
-const opening = (x) => (x.live ? `${A().landed} ${now(x)}` : T.opening(x, S.lang));
-const keyOf = (x) => (x.live ? x.verdict : T.keyOf(x));
+const now = (x) => (x.print ? P.now(x, S.lang) : x.live ? SAY[S.lang][x.verdict || 'unknown'].buyer : T.now(x, S.lang));
+const opening = (x) => (x.print ? P.opening(x, S.lang) : x.live ? `${A().landed} ${now(x)}` : T.opening(x, S.lang));
+const keyOf = (x) => (x.print ? P.keyOf(x) : x.live ? x.verdict : T.keyOf(x));
 
 // It rings once when there is trouble. After that it speaks only when something changes.
 function notice(x) {
-  const key = keyOf(x), v = x.live ? x.verdict : x.job.verdict;
+  const key = keyOf(x), v = x.live ? x.verdict : x.job.verdict; // a print order has no verdict, only a state
   if (!x.called) {
-    const trouble = x.live ? v && v !== 'received' : v === 'failed' || (x.t >= T.STUCK_AFTER && ['pending', 'unknown'].includes(v));
+    const trouble = x.print ? P.trouble(x) : x.live ? v && v !== 'received' : v === 'failed' || (x.t >= T.STUCK_AFTER && ['pending', 'unknown'].includes(v));
     if (!trouble || S.call) return;
     x.called = true; x.said = key; return incoming(x);
   }
@@ -251,7 +261,7 @@ function notice(x) {
 }
 let gone;
 function toast(x) {
-  const t = on(el(`<button type="button"><span class="mark">${I.call}</span><span><b>PayOnce</b></span></button>`), () => { $('toast').replaceChildren(); status(x); });
+  const t = on(el(`<button type="button"><span class="mark">${I.call}</span><span><b>PayOnce</b></span></button>`), () => { $('toast').replaceChildren(); look(x); });
   t.lastChild.append(now(x)); $('toast').replaceChildren(t); clearTimeout(gone); gone = setTimeout(() => $('toast').replaceChildren(), 9000);
 }
 
@@ -261,13 +271,13 @@ const langs = () => `<select aria-label="Language">${Object.entries(LANGS).map((
 function incoming(x) {
   const c = S.call = { x, stage: 'ring' };
   const v = el(`<section class="call ring" aria-label="Incoming call"><div class="top">${langs()}</div><div class="caller"><div class="orb">${I.call}</div><h2>PayOnce</h2><p>Your money assistant is calling</p><p class="about"></p><p>It never asks for your PIN</p></div><div class="pick"><button class="no" type="button"><i>${I.call}</i>Decline</button><button class="yes" type="button"><i>${I.call}</i>Answer</button></div></section>`);
-  txt(v.querySelector('.about'), x.live ? 'About your Paystack payment' : `About your ${naira(x.amount)} to ${x.to.short}`);
+  txt(v.querySelector('.about'), x.print ? `About your 3D print: ${x.model}` : x.live ? 'About your Paystack payment' : `About your ${naira(x.amount)} to ${x.to.short}`);
   v.querySelector('select').onchange = (e) => { S.lang = e.target.value; prepare(opening(x), S.lang); prepare(WAIT[S.lang], S.lang); };
   prepare(opening(x), S.lang); on(v.querySelector('.no'), hang); on(v.querySelector('.yes'), () => connect(c)); $('over').replaceChildren(v); ring();
   setTimeout(() => { if (S.call === c && c.stage === 'ring') { hang(); toast(x); } }, 40000);
 }
-function dial(x) { if (S.call) return; x.called = true; x.said = keyOf(x); connect(S.call = { x }); }
-function connect(c) {
+function dial(x, first) { if (S.call) return; x.called = true; x.said = keyOf(x); connect(S.call = { x }, first); }
+function connect(c, first) {
   quiet(); Object.assign(c, { stage: 'live', began: Date.now(), muted: false, misses: 0, turn: 0, mode: 'speaking' });
   const v = el(`<section class="call live" aria-label="Call with PayOnce"><div class="top"><span class="time">00:00</span>${langs()}</div><div class="caller"><div class="orb"><i></i><i></i>${I.call}</div><p class="mode" role="status"></p></div><div class="mini"></div><div class="talk"><p class="you"></p><p class="it" aria-live="polite"></p><p class="did" hidden></p></div><div class="chips"></div><form hidden><input maxlength="300"><button type="submit">Send</button></form><div class="pick"><button class="type" type="button"><i>${svg('<path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8"/>')}</i><span>Type</span></button><button class="no" type="button"><i>${I.call}</i><span>End</span></button><button class="mic" type="button"><i>${I.mic}</i><span></span></button></div></section>`);
   v.querySelector('select').onchange = (e) => { S.lang = e.target.value; chips(); talk(now(c.x)); };
@@ -276,19 +286,19 @@ function connect(c) {
   form.onsubmit = (e) => { e.preventDefault(); const s = box.value.trim(); box.value = ''; if (s) hear(s); };
   on(v.querySelector('.no'), hang);
   on(v.querySelector('.mic'), () => { if (c.mode === 'listening') { c.muted = true; unlisten(); return mode('idle'); } c.muted = false; c.misses = 0; hush(); c.turn++; ear(); });
-  v.querySelector('.mini').append(road(c.x)); meter.on = (n) => v.style.setProperty('--loud', n.toFixed(2)); $('over').replaceChildren(v); chips(); tickClock(c); talk(opening(c.x));
+  v.querySelector('.mini').append(c.x.print ? shop3d.strip(c.x) : road(c.x)); meter.on = (n) => v.style.setProperty('--loud', n.toFixed(2)); $('over').replaceChildren(v); chips(); tickClock(c); if (first) hear(first); else talk(opening(c.x));
 }
-async function tickClock(c) { while (S.call === c) { const s = Math.floor((Date.now() - c.began) / 1000), two = (n) => String(n).padStart(2, '0'); txt($('over').querySelector('.time'), `${two(Math.floor(s / 60))}:${two(s % 60)}`); const r = $('over').querySelector('.road'); if (r) drive(r, c.x); await wait(500); } }
-function hang() { quiet(); hush(); unlisten(); S.call = null; $('over').replaceChildren(); if (S.screen === 'status') paint(); else if (S.screen === 'home') home(); else if (S.screen === 'agent') agent(); }
+async function tickClock(c) { while (S.call === c) { const s = Math.floor((Date.now() - c.began) / 1000), two = (n) => String(n).padStart(2, '0'); txt($('over').querySelector('.time'), `${two(Math.floor(s / 60))}:${two(s % 60)}`); const r = $('over').querySelector('.road'); if (r) drive(r, c.x); const p = $('over').querySelector('.strip'); if (p) shop3d.dress(p, c.x); await wait(500); } }
+function hang() { quiet(); hush(); unlisten(); S.call = null; $('over').replaceChildren(); if (S.screen === 'status') paint(); else if (S.screen === 'order') shop3d.paint(); else if (S.screen === 'home') home(); else if (S.screen === 'agent') agent(); }
 function mode(m, words) {
   const c = S.call, v = $('over').querySelector('.live'); if (!c || !v) return; c.mode = m; v.dataset.mode = m;
-  txt(v.querySelector('.mode'), words || { speaking: 'Speaking', listening: A().hearing, thinking: 'Checking the banks…', idle: 'Tap Talk to speak' }[m]);
+  txt(v.querySelector('.mode'), words || { speaking: 'Speaking', listening: A().hearing, thinking: c.x.print ? 'Checking the printer…' : 'Checking the banks…', idle: 'Tap Talk to speak' }[m]);
   txt(v.querySelector('.mic span'), m === 'listening' ? 'Mute' : A().talk); v.querySelector('input').placeholder = A().place; v.querySelector('input').setAttribute('aria-label', A().place);
 }
 function chips() {
   const c = S.call, box = $('over').querySelector('.chips'); if (!box) return; const { x } = c;
-  const list = x.live || ['left', 'sent', 'tell'].includes(x.job.state) ? A().chips.slice(0, 1) : x.job.state === 'confirm' ? [ERRAND[S.lang].yes, A().chips[2]] : [...A().chips.slice(0, 2), { en: 'Reverse it', pcm: 'Reverse am', yo: 'Dá owó mi padà' }[S.lang]];
-  box.replaceChildren(...list.map((s) => { s = fit(x, s); return txt(on(el('<button type="button"></button>'), () => hear(s)), s); }));
+  const list = x.print ? (P.state(x) === 'confirm' ? P.YESNO[S.lang] : P.isOpen(x) && x.job.w.runs.length < 2 ? P.SAYINGS[S.lang] : P.SAYINGS[S.lang].slice(1, 2)) : x.live || ['left', 'sent', 'tell'].includes(x.job.state) ? A().chips.slice(0, 1) : x.job.state === 'confirm' ? [ERRAND[S.lang].yes, A().chips[2]] : [...A().chips.slice(0, 2), { en: 'Reverse it', pcm: 'Reverse am', yo: 'Dá owó mi padà' }[S.lang]];
+  box.replaceChildren(...list.map((s) => { s = x.print ? P.flip(x, s) : fit(x, s); return txt(on(el('<button type="button"></button>'), () => hear(s)), s); }));
 }
 async function talk(text) {
   const c = S.call; if (c?.stage !== 'live') return; unlisten(); const mine = ++c.turn; c.news = false;
@@ -313,10 +323,16 @@ async function hear(text) {
   if (!x.heard.length) x.heard.push({ who: 'it', text: opening(x) });
   // If the answer takes a moment, say so, as a person would.
   let filler = null; const slow = setTimeout(() => { if (S.call === c && c.turn === mine) filler = say(WAIT[S.lang], S.lang); }, 600);
-  const r = await talkTo({ text, lang: S.lang, history: x.heard, to: x.to, amount: x.amount, scenario: x.scenario, t: x.t, told: x.told });
+  const r = await talkTo(x.print ? { print: true, text, lang: S.lang, history: x.heard, model: x.model, price: x.price, case: x.case, first: x.first, t: x.t, told: x.told } : { text, lang: S.lang, history: x.heard, to: x.to, amount: x.amount, scenario: x.scenario, t: x.t, told: x.told });
   clearTimeout(slow); if (r?.reply) gotSound(r.reply, S.lang, r.sound); if (filler) await filler;
   if (S.call !== c || c.turn !== mine) return;
   // No server: simple rules still do the right thing.
+  if (x.print) {
+    const got = r || (P.state(x) === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|oya|b[eẹ])/i.test(text) ? { wants: 'yes' } : P.wantsByRules(P.flip(x, text)));
+    P.tell(x, got, P.flip(x, text), r && r.source !== 'rules' ? 'ai' : 'rules'); x.said = keyOf(x); shop3d.paint();
+    const did = $('over').querySelector('.did'), done = { switch: P.onPrinter(x) ? 'White had started. Kept it' : 'Red, only if white has not started', keep: 'Keeping white', stop: P.onPrinter(x) ? 'Nothing else will be ordered' : 'Cancel request sent', yes: 'Ordering red' }[got.wants]; did.hidden = !done; if (done) txt(did, P.flip(x, done));
+    const reply = r?.reply || (got.wants === 'unclear' ? A().unclear : now(x)); x.heard.push({ who: 'me', text }, { who: 'it', text: reply }); x.heard = x.heard.slice(-10); return talk(reply);
+  }
   const got = r || (x.job.state === 'confirm' && /^\W*(yes|yeah|ok|sure|go ahead|send|oya|b[eẹ])/i.test(text) ? { wants: 'yes' } : wantsByRules(x.to.bank === 'OPay' ? T.swap(text) : text));
   T.tell(x, got, text, r?.source === 'rules' || !r ? 'rules' : 'ai'); x.said = keyOf(x); paint();
   const did = $('over').querySelector('.did'), done = { switch: `Will use ${alt(x)} if the first money comes back`, keep: 'Leaving it. Still watching', stop: 'Nothing else will be sent', reverse: 'Return request sent to the bank', yes: `Sending to ${alt(x)}` }[got.wants]; did.hidden = !done; if (done) txt(did, done);
@@ -327,9 +343,10 @@ async function hear(text) {
 // ---------- Time passing. The demo runs faster than life, and slower during a call ----------
 function advance(by) {
   for (const x of S.txs) if (!x.live && x.t < CLOSES) { T.move(x, Math.min(CLOSES, x.t + by)); notice(x); }
-  if (S.screen === 'status') paint(); else if (S.screen === 'home' && S.txs.length) { const k = JSON.stringify(all().map((m) => [m.n, isOpen(m.x)])); if (k !== S.homeKey) { S.homeKey = k; home(); } else { glance(); side(); } } else side();
+  for (const x of S.jobs) if (!P.shipped(x) && !P.refunded(x) && x.t < 500) { P.move(x, x.t + Math.max(1, Math.round(S.call ? (x.told.length ? 2 : 1) : P.onPrinter(x) ? by / 1.6 : by / 2.5))); notice(x); }
+  if (S.screen === 'order') shop3d.paint(); else if (S.screen === 'status') paint(); else if (S.screen === 'home' && every().length) { const k = JSON.stringify(all().map((m) => [m.n, isOpen(m.x)])); if (k !== S.homeKey) { S.homeKey = k; home(); } else { glance(); side(); } } else side();
 }
-setInterval(() => { if (S.txs.some((x) => !x.live && x.t < CLOSES) && S.call?.stage !== 'ring') advance(S.call ? 4 : S.txs[0].t < T.STUCK_AFTER ? 5 : 10); }, 1000);
+setInterval(() => { if ((S.txs.some((x) => !x.live && x.t < CLOSES) || S.jobs.some((x) => !P.shipped(x) && !P.refunded(x))) && S.call?.stage !== 'ring') advance(S.call ? 4 : S.txs[0]?.t < T.STUCK_AFTER ? 5 : 10); }, 1000);
 
 // ---------- Real Paystack test payments ----------
 function paystack() {
@@ -352,23 +369,27 @@ async function watchLive(x) {
 
 // ---------- Beside the phone ----------
 function side() {
-  const x = S.tx && S.txs.includes(S.tx) ? S.tx : S.txs[0];
-  $('skip').hidden = !x || x.live || x.t >= CLOSES; $('logbox').hidden = !x;
+  const inShop = ['shop', 'order'].includes(S.screen); if (S.mode !== inShop) { S.mode = inShop; picks(); }
+  const x = inShop ? (S.jobs.includes(S.latest) ? S.latest : S.jobs[0]) : S.tx && S.txs.includes(S.tx) ? S.tx : S.txs[0];
+  txt(document.querySelector('.side .ask'), inShop ? 'What really happened at the printer?' : 'What happens to the money?'); txt(document.querySelector('.side .how'), inShop ? 'Choose, then order a print in the app. PayOnce isn’t told which one you picked.' : 'Choose, then make a transfer in the app. PayOnce isn’t told which one you picked.');
+  $('skip').hidden = !x || x.live || (x.print ? P.shipped(x) || P.refunded(x) : x.t >= CLOSES); $('logbox').hidden = !x;
   txt($('about'), `This bank app, its people and its accounts are made up. ${S.pick === 'paystack' || x?.live ? 'These checks are real calls to Paystack in test mode.' : 'Time runs faster than real life.'} No real money moves.`);
-  for (const p of $('picks').children) if (p.dataset.k) p.setAttribute('aria-pressed', p.dataset.k === S.pick);
+  for (const p of $('picks').children) if (p.dataset.k) p.setAttribute('aria-pressed', p.dataset.k === (inShop ? S.pickPrint : S.pick));
   if (!x) return $('log').replaceChildren();
   if (!x.live) startAt(x.start);
-  const rows = x.live ? (x.trace || []).map((c) => [c.where.replace('Paystack, ', ''), c.text]) : [...x.job.log.map((l) => [clock(l.t), fit(x, l.text)]), ...x.job.findings.map((f) => [f.where, f.text])];
+  const rows = x.print ? shop3d.rows(x) : x.live ? (x.trace || []).map((c) => [c.where.replace('Paystack, ', ''), c.text]) : [...x.job.log.map((l) => [clock(l.t), fit(x, l.text)]), ...x.job.findings.map((f) => [f.where, f.text])];
   $('log').replaceChildren(...rows.map(([a, b]) => { const li = el('<li><time></time><span></span></li>'); txt(li.firstChild, a); txt(li.lastChild, b); return li; }));
   if (!(x.live && x.verdict === 'received')) $('refund')?.remove();
   else if (!$('refund')) { const b = on(el('<button id="refund" type="button">Refund this test payment</button>'), async () => { b.disabled = true; const r = await post('refund', { reference: x.ref }).catch(() => null); txt(b, r?.ok ? 'Refund sent. Watching…' : 'Paystack would not refund it'); }); $('picks').append(b); }
 }
 function picks() {
+  if (S.mode) return $('picks').replaceChildren(...Object.entries(P.PRINTS).map(([k, x]) => { const b = on(el('<button type="button"></button>'), () => { S.pickPrint = k; if (S.call) hang(); S.jobs = []; S.latest = null; $('toast').replaceChildren(); close(); $('side').classList.remove('open'); shop3d.shop(); }); b.dataset.k = k; return txt(b, x.name); }));
   const list = Object.entries(TRANSFERS).map(([k, x]) => [k, x.name]); if (has.paystack) list.push(['paystack', 'Real Paystack test payment']);
   $('picks').replaceChildren(...list.map(([k, n]) => { const b = on(el('<button type="button"></button>'), () => { S.pick = k; if (S.call) hang(); S.txs = []; S.tx = null; shown = START; $('toast').replaceChildren(); close(); $('side').classList.remove('open'); S.screen === 'login' ? side() : home(); }); b.dataset.k = k; return txt(b, n); }));
 }
 on($('skip'), () => { for (let i = 0; i < 6; i++) advance(10); }); on($('shut'), () => $('side').classList.remove('open'));
 
+const shop3d = printShop({ S, el, on, txt, show, bar, money, home, balance, sheet, close, pad, slide, panelText: { icon: I.call }, dial, opening, prepare, waitLine: () => WAIT[S.lang], side, chime });
 const back = new URLSearchParams(location.search).get('reference') || '', returning = /^payonce_[a-f0-9]{24}$/.test(back);
 picks(); if (!returning) login(); side();
 await ready; picks();

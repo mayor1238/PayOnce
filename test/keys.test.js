@@ -42,6 +42,11 @@ test('when one Gemini model is busy, the next one answers', async () => {
 test('the built-in demo talks through the same brain', async () => {
   const r = await (await post('/api/talk', { text: 'reverse it', lang: 'en', to: { name: 'Iya Bose Stores', short: 'Iya Bose', bank: 'GTBank' }, amount: 15000, scenario: 'stuck', t: 60, told: [], history: [] })).json(); assert.equal(r.reply, say.reply); assert.match(r.sound, /^[a-f0-9]{24}$/);
 });
+test('the print order talks through the same brain, in the customer\'s colours', async () => {
+  const keep = say, ask = { print: true, text: 'make it white if you can', lang: 'en', model: 'box', price: 3400, case: 'queued', first: 'red', t: 20, told: [], history: [] };
+  say = { wants: 'switch', askFirst: false, reply: 'Okay Tola. I will change it to red only if white has not started.' }; let r = await (await post('/api/talk', ask)).json(); assert.equal(r.reply, 'Okay Tola. I will change it to white only if red has not started.'); assert.equal(r.wants, 'switch');
+  say = { wants: 'switch', askFirst: false, reply: 'Done, I have ordered red for you.' }; r = await (await post('/api/talk', ask)).json(); assert.equal(r.source, 'guard'); assert.match(r.reply, /only if red has not started/); say = keep;
+});
 test('YarnGPT speaks, and the same sentence is bought once', async () => {
   seen = []; for (let i = 0; i < 2; i++) { const r = await post('/api/speak', { text: 'Your ₦15,000 dey road', lang: 'pcm' }); assert.equal(await r.text(), 'YARN'); }
   seen = seen.filter((x) => x.url.endsWith('/conversation') && x.body.includes('dey road')); assert.equal(seen.length, 1); assert.equal(JSON.parse(seen[0].body).voice, 'idera'); assert.equal(JSON.parse(Buffer.from(seen[0].body, 'latin1')).text, 'Your 15,000 naira dey road');
