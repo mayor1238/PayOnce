@@ -12,6 +12,21 @@ No typing and no reading needed. Pick a language, tap a picture ("I sent money" 
 
 `/lab/` shows judges what happens behind the scenes. "Demo controls" under the app changes what is really happening to the money.
 
+## Connected to a real payment platform
+
+With a Paystack test key, PayOnce checks real Paystack payments made with pretend money. Under "Demo controls", choose "Use a real Paystack test payment", pay on Paystack's page with a [Paystack test card](https://paystack.com/docs/payments/test-payments/), and PayOnce asks Paystack what happened. Refund it and watch the answer change. Live keys are refused.
+
+A bank app or shop would make one call:
+
+```
+POST /api/v1/check
+{ "reference": "payonce_...", "role": "buyer", "language": "pcm" }
+
+{ "verdict": "received", "payAgain": false, "say": "The money don enter seller account. No send am again.", "trace": [...] }
+```
+
+Paystack shows one payment platform's view. Seeing both banks and NIBSS needs a licensed bank partner, so that part is simulated.
+
 ## The problem
 
 The brief asks: you acted once, got no reply, and cannot afford to do it twice. What now? In the brief it is a print order. In Nigeria it happens at shop counters: a debit alert arrives, the seller gets nothing, and a queue builds up. Pay again and you may pay twice. Walk away and you may have paid for nothing.
@@ -61,7 +76,8 @@ Copy the names in `.env.example` into your host's settings to turn on AI and voi
 
 ## Limits
 
-- Banks and NIBSS are simulated. A real version needs a bank or payment partner.
+- Banks and NIBSS are simulated. Only the Paystack path talks to a real service, in test mode.
+- The demo API has no customer login or API keys of its own, and only accepts payments made in the demo.
 - The Pidgin and Yoruba answers need checking by fluent speakers.
 
 ## Credits

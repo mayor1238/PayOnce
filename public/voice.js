@@ -1,8 +1,9 @@
 // Shared by both screens: talking to the server, speaking and listening.
 export const api = (path) => new URL(`api/${path}`, import.meta.url);
-const post = (path, body) => fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+export const post = (path, body) => fetch(api(path), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 let spitch = false;
-export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { spitch = h.voice === true; }).catch(() => {});
+export const has = { paystack: false };
+export const ready = fetch(api('health')).then((r) => r.json()).then((h) => { spitch = h.voice === true; has.paystack = h.paystack === true; }).catch(() => {});
 
 export async function askServer(body, fallback) {
   try { const r = await post('agent', body); if (!r.ok) throw 0; return await r.json(); } catch { return fallback(body); }

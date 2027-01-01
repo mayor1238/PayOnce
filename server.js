@@ -7,6 +7,7 @@ import { interpretByRules, interpretPrompt, validAuthority } from './public/engi
 import { answer } from './public/engine/agent.js';
 import { TRANSFERS, LAST } from './public/engine/payments.js';
 import { LANGS } from './public/engine/words.js';
+import { PAYSTACK, ours, refund, sources, start } from './paystack.js';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -26,6 +27,17 @@ async function chat(body) {
 }
 const think = (messages, tools) => chat({ messages, tools: tools.map((f) => ({ type: 'function', function: f })) });
 const chatJSON = async (messages) => JSON.parse((await chat({ messages, response_format: { type: 'json_object' } })).content);
+
+// ---------- Payments that came through Paystack (test mode) ----------
+// This is the call a bank app or shop would make: a payment reference in, a safe answer out.
+async function check({ reference, text, role, language }) {
+  if (!PAYSTACK) return [503, { error: 'Paystack test mode is not set up on this server.' }];
+  if (!ours(reference)) return [400, { error: 'Send the reference of a PayOnce test payment.' }];
+  const words = typeof text === 'string' && text.trim() ? text.slice(0, 500) : role === 'seller' ? 'My customer says he paid but I do not see it' : 'I paid but the seller does not see it';
+  return [200, await answer({ text: words, lang: language }, AI ? think : null, sources(reference))];
+}
+const needTest = () => !PAYSTACK && [503, { error: 'Paystack test mode is not set up on this server.' }];
+const home = (req) => env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || `http://${req.headers.host}`;
 
 async function agent({ text, scenario, t, lang }) {
   if (typeof text !== 'string' || !text.trim() || !Object.hasOwn(TRANSFERS, scenario) || !Number.isFinite(t)) return [400, { error: 'Say or type what happened.' }];
@@ -99,13 +111,15 @@ export const server = http.createServer(async (req, res) => {
   const json = (code, o) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
   let path, url;
   try { url = new URL(req.url, 'http://x'); path = decodeURIComponent(url.pathname); } catch { return json(400, { error: 'Bad address' }); }
-  if (path === '/api/health') return json(200, { ok: true, ai: AI, voice: VOICE });
+  if (path === '/api/health') return json(200, { ok: true, ai: AI, voice: VOICE, paystack: PAYSTACK });
   if (path.startsWith('/api/')) {
     if (req.method !== 'POST') return json(405, { error: 'Use POST' });
     if (limited(req)) return json(429, { error: 'Too many requests. Wait a minute.' });
     try {
       if (path === '/api/listen') return json(...(await listen(await read(req, 4e6), String(req.headers['content-type'] || ''), url.searchParams.get('lang'))));
-      const fn = { '/api/agent': agent, '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b) }[path];
+      const fn = { '/api/agent': agent, '/api/interpret': interpret, '/api/chat-only': chatOnly, '/api/speak': (b) => speak(res, b), '/api/v1/check': check,
+        '/api/pay': async () => needTest() || [200, await start(`${home(req).replace(/\/$/, '')}/`)],
+        '/api/refund': async ({ reference }) => needTest() || (ours(reference) ? [200, { status: (await refund(reference)).status }] : [400, { error: 'Unknown payment.' }]) }[path];
       if (!fn) return json(404, { error: 'Not found' });
       let b; try { b = JSON.parse(await read(req, 20000)); } catch { return json(400, { error: 'Bad request.' }); }
       const out = await fn(b || {});
@@ -121,4 +135,4 @@ export const server = http.createServer(async (req, res) => {
     res.end(data);
   } catch { json(404, { error: 'Not found' }); }
 });
-if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`PayOnce is running on http://localhost:${PORT} (AI ${AI ? 'on' : 'off'}, voice ${VOICE ? 'on' : 'off'})`));
+if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`PayOnce is running on http://localhost:${PORT} (AI ${AI ? 'on' : 'off'}, voice ${VOICE ? 'on' : 'off'}, Paystack test ${PAYSTACK ? 'on' : 'off'})`));
