@@ -391,8 +391,9 @@ on($('skip'), () => { for (let i = 0; i < 6; i++) advance(10); }); on($('shut'),
 
 const shop3d = printShop({ S, el, on, txt, show, bar, money, home, balance, sheet, close, pad, slide, panelText: { icon: I.call }, dial, opening, prepare, waitLine: () => WAIT[S.lang], side, chime });
 const back = new URLSearchParams(location.search).get('reference') || '', returning = /^payonce_[a-f0-9]{24}$/.test(back);
-picks(); if (!returning) login(); side();
+picks(); const quick = location.hash === '#demo'; if (!returning && !quick) login(); side();
 await ready; picks();
+if (quick && !returning) { home(); shop3d.demo(); }
 if (returning && has.paystack) {
   history.replaceState(null, '', location.pathname);
   S.pick = 'paystack'; const x = { live: true, ref: back, amount: AMOUNT, to: { name: 'PayOnce test shop', short: 'the shop', bank: 'Paystack' }, called: false, said: '' };

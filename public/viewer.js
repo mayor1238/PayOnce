@@ -32,9 +32,28 @@ export const SAMPLES = [
 // ---------- Drawing ----------
 const VS = 'attribute vec3 p,n;uniform vec3 c;uniform vec2 r,asp;uniform float k;varying float z;varying vec3 N;void main(){vec3 q=(p-c)*k;float s=sin(r.x),o=cos(r.x),S=sin(r.y),O=cos(r.y);vec3 a=vec3(o*q.x-s*q.y,s*q.x+o*q.y,q.z);N=vec3(o*n.x-s*n.y,s*n.x+o*n.y,n.z);z=p.z;gl_Position=vec4(a.x*asp.x,(a.z*O+a.y*S)*asp.y,(a.y*O-a.z*S)*.45,1.);}';
 const FS = 'precision highp float;uniform vec3 col;uniform float cut;uniform vec3 hot;varying float z;varying vec3 N;void main(){if(z>cut){if(mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),5.)>.5)discard;gl_FragColor=vec4(col*.75,1.);return;}vec3 n=normalize(N);float d=max(dot(n,normalize(vec3(-.45,-.7,.75))),0.)*.62+max(dot(n,normalize(vec3(.9,-.2,.25))),0.)*.2+.34;d*=.97+.03*sin(z*9.);vec3 o=col*d;if(cut<1e6&&cut-z<.9)o=mix(o,hot,.8);gl_FragColor=vec4(o,1.);}';
+// For browsers without 3D graphics: the same view, drawn face by face, far ones first.
+function flat(canvas, V) {
+  const g = canvas.getContext('2d'); let p, m; if (!g) return Object.assign(V, { load() {}, draw() {} }); V.ok = true;
+  V.load = (q) => { p = q; m = measure(q); };
+  V.draw = () => {
+    const w = canvas.width = canvas.clientWidth, h = canvas.height = canvas.clientHeight; if (!w || !p) return; const k = 1.02 * Math.min(w, h) / Math.hypot(...m.size), c = m.lo.map((l, a) => (l + m.hi[a]) / 2), s = Math.sin(V.yaw), o = Math.cos(V.yaw), S = Math.sin(V.pitch), O = Math.cos(V.pitch), list = [], skip = 9 * Math.ceil(p.length / 9 / 6000), cut = V.done >= 1 ? 1e9 : m.lo[2] + V.done * m.size[2];
+    for (let i = 0; i < p.length; i += skip) { const P = []; let z = 0, top = 0; for (let j = 0; j < 9; j += 3) { const x = p[i + j] - c[0], y = p[i + j + 1] - c[1], t = p[i + j + 2] - c[2], a = o * x - s * y, b = s * x + o * y; P.push([a, b, t, w / 2 + a * k, h / 2 - (t * O + b * S) * k]); z += b * O - t * S; top += p[i + j + 2] / 3; }
+      const [A, B, C] = P, u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; list.push([z, P, Math.max(0, (-.45 * n[0] - .7 * n[1] + .75 * n[2]) / l / 1.12) * .6 + .42, top > cut]); }
+    list.sort((a, b) => b[0] - a[0]); const base = V.color === 'red' ? [232, 45, 38] : [255, 254, 250];
+    for (const [, P, d, ghost] of list) { g.beginPath(); for (const q of P) g.lineTo(q[3], q[4]); g.closePath(); g.fillStyle = `rgba(${base.map((n) => Math.round(n * Math.min(1, d))).join()},${ghost ? .07 : 1})`; g.fill(); if (!ghost) { g.strokeStyle = g.fillStyle; g.lineWidth = .7; g.stroke(); } }
+  };
+  turn(canvas, V); return V;
+}
+function turn(canvas, V) {
+  let hold = null; canvas.onpointerdown = (e) => { hold = [e.clientX, e.clientY]; V.spin = false; canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove = (e) => { if (!hold) return; V.yaw += (e.clientX - hold[0]) * .01; V.pitch = Math.max(-.2, Math.min(1.5, V.pitch + (e.clientY - hold[1]) * .008)); hold = [e.clientX, e.clientY]; }; canvas.onpointerup = canvas.onpointercancel = () => { hold = null; };
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  (function loop() { if (canvas.isConnected) { if (V.spin && !calm) V.yaw += .006; V.draw(); V.seen = true; } else if (V.seen) return V.end?.(); requestAnimationFrame(loop); })();
+}
 export function viewer(canvas) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true }); const V = { ok: !!gl, yaw: .7, pitch: .5, part: null, color: 'white', done: 1, spin: true };
-  if (!gl) return Object.assign(V, { load() {}, draw() {} });
+  if (!gl) return flat(canvas, V);
   const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }, pr = gl.createProgram();
   gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr); gl.enable(gl.DEPTH_TEST);
   const U = (n) => gl.getUniformLocation(pr, n), u = { c: U('c'), r: U('r'), asp: U('asp'), k: U('k'), col: U('col'), cut: U('cut'), hot: U('hot') }; let m, count = 0;
@@ -49,9 +68,6 @@ export function viewer(canvas) {
     gl.uniform3f(u.c, ...m.lo.map((l, a) => (l + m.hi[a]) / 2)); gl.uniform2f(u.r, V.yaw, V.pitch); gl.uniform2f(u.asp, s / w, s / h); gl.uniform1f(u.k, 2.05 / Math.hypot(...m.size));
     gl.uniform3f(u.col, ...(V.color === 'red' ? [.92, .16, .13] : [1.18, 1.17, 1.13])); gl.uniform3f(u.hot, 1, .72, .1); gl.uniform1f(u.cut, V.done >= 1 ? 1e7 : (V.done ? m.lo[2] + V.done * m.size[2] : m.lo[2] - 2)); gl.drawArrays(gl.TRIANGLES, 0, count);
   };
-  let hold = null; canvas.onpointerdown = (e) => { hold = [e.clientX, e.clientY]; V.spin = false; canvas.setPointerCapture(e.pointerId); };
-  canvas.onpointermove = (e) => { if (!hold) return; V.yaw += (e.clientX - hold[0]) * .01; V.pitch = Math.max(-.2, Math.min(1.5, V.pitch + (e.clientY - hold[1]) * .008)); hold = [e.clientX, e.clientY]; }; canvas.onpointerup = canvas.onpointercancel = () => { hold = null; };
-  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  (function loop() { if (canvas.isConnected) { if (V.spin && !calm) V.yaw += .006; V.draw(); V.seen = true; } else if (V.seen) return gl.getExtension('WEBGL_lose_context')?.loseContext(); requestAnimationFrame(loop); })();
+  V.end = () => gl.getExtension('WEBGL_lose_context')?.loseContext(); turn(canvas, V);
   return V;
 }

@@ -11,7 +11,7 @@ table{border-collapse:collapse;width:100%;background:#fff;border-radius:18px;ove
 dt{font-weight:750;margin-top:18px}dd{margin:2px 0 0;max-width:68ch}ol{padding-left:22px;max-width:66ch}li{margin:6px 0}
 @media(max-width:640px){.r{grid-template-columns:1fr}.score{grid-template-columns:1fr}.score div{padding:12px 18px}th,td{padding:10px}}
 </style></head><body>
-<div class="top"><div><h1>It checks what it already did before it acts again</h1><p>An AI agent orders a print or sends money. The connection drops. Then you change your mind. PayOnce works out what its first action did before it does anything else, so you never pay or print twice.</p><a href="index.html">Open the app</a></div></div>
+<div class="top"><div><h1>It checks what it already did before it acts again</h1><p>An AI agent orders a print or sends money. The connection drops. Then you change your mind. PayOnce works out what its first action did before it does anything else, so you never pay or print twice.</p><a href="index.html#demo">Watch it handle a live order</a></div></div>
 <main>
 <h2>The HackOrbit test</h2><p>One white print is ordered and no reply comes. 20 seconds later, while it is still unresolved, the instruction changes. This runs the same engine as the app, in your browser.</p><button id="go">Run the test</button><div id="grid" aria-live="polite"></div>
 <h2>Now 3,000 random orders</h2><p>Random replies, random delays, old news arriving late, and people who change their mind once or twice.</p><button id="many">Run 3,000 orders</button><div id="sum" aria-live="polite"></div>
@@ -25,7 +25,7 @@ dt{font-weight:750;margin-top:18px}dd{margin:2px 0 0;max-width:68ch}ol{padding-l
 <dt>The list says “no record”. Is that proof?</dt><dd>No. It was last updated before the order went out.</dd>
 <dt>“Switch if you can” becomes “stop, even if we miss the deadline”?</dt><dd>It tries to cancel and never orders again. The refund comes only after proof that nothing printed.</dd>
 <dt>If the shop stays silent, what risk remains?</dt><dd>You may end up with no print. PayOnce says so and asks you to call the shop. It does not gamble on a second order.</dd></dl>
-<h2>One engine, two real problems</h2><p>In the app, the same evidence and gate protect bank transfers: a debit with no alert is an action with no reply. Banks, printer and money are simulated. <a href="brief/index.html">Replay the poster case second by second</a>.</p>
+<h2>One engine, two real problems</h2><p>In the <a href="index.html">full app</a>, the same evidence and gate protect bank transfers: a debit with no alert is an action with no reply. Banks, printer and money are simulated. <a href="brief/index.html">Replay the poster case second by second</a>.</p>
 </main>
 <script type="module">
 import { stress, test } from './engine/proof.js'; import { bench } from './engine/bench.js';
